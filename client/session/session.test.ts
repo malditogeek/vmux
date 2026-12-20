@@ -1,0 +1,816 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Identity } from '../identity/identity.ts'
+import { videoConstraints, type VideoQuality } from '../rtc/videoQuality.ts'
+import type { GetDisplayMedia } from '../rtc/media.ts'
+import { fakeDisplay, pendingDisplay, stopFromTheBrowser, type FakeDisplay } from '../testing/fakeDisplay.ts'
+import { FakeMediaStream, FakeRtcNetwork, asMediaStream } from '../testing/fakeRtc.ts'
+import { FakeSignalingHub } from '../testing/fakeSignalingHub.ts'
+import { Session } from './session.ts'
+import type { Person, SafetyCheck } from './person.ts'
+
+const room = 'k3fp-9xqa-m2tc'
+const ana: Identity = { secret: 'a', name: 'Ana' }
+const bob: Identity = { secret: 'b', name: 'Bob' }
+
+type Camera = {
+  streams: FakeMediaStream[]
+  requests: MediaStreamConstraints[]
+  blocked: boolean
+  getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>
+}
+
+function camera(): Camera {
+  const device: Camera = {
+    streams: [],
+    requests: [],
+    blocked: false,
+    getUserMedia: async (constraints) => {
+      device.requests.push(constraints)
+      if (device.blocked) throw new DOMException('Permission denied', 'NotAllowedError')
+      const stream = new FakeMediaStream(`cam-${device.streams.length}`, ['audio', 'video'])
+      device.streams.push(stream)
+      return asMediaStream(stream)
+    },
+  }
+  return device
+}
+
+type PendingCamera = { requests: number; getUserMedia: () => Promise<MediaStream>; grant(): FakeMediaStream }
+
+function pendingCamera(): PendingCamera {
+  let resolve: ((stream: MediaStream) => void) | null = null
+  const device: PendingCamera = {
+    requests: 0,
+    getUserMedia: () => {
+      device.requests += 1
+      return new Promise<MediaStream>((done) => (resolve = done))
+    },
+    grant() {
+      const stream = new FakeMediaStream('late-cam', ['audio', 'video'])
+      resolve?.(asMediaStream(stream))
+      return stream
+    },
+  }
+  return device
+}
+
+describe('session', () => {
+  let hub: FakeSignalingHub
+  let network: FakeRtcNetwork
+  let clockMs = 0
+  const cameras = new Map<string, Camera>()
+  const displays = new Map<string, FakeDisplay>()
+  let screenCapture: GetDisplayMedia | 'eachOnTheirOwnDisplay' | 'notInThisBrowser' = 'eachOnTheirOwnDisplay'
+
+  const start = (
+    identity: Identity,
+    videoQuality?: VideoQuality,
+    getUserMedia?: () => Promise<MediaStream>,
+    addressChoice: { relayOnly?: boolean; hideAddress?: boolean } = {},
+  ) => {
+    const device = camera()
+    cameras.set(identity.secret, device)
+    const display = fakeDisplay()
+    displays.set(identity.secret, display)
+    const getDisplayMedia = screenCapture === 'eachOnTheirOwnDisplay' ? display.getDisplayMedia : screenCapture
+    return new Session({
+      identity,
+      signaling: hub.join(identity),
+      createConnection: network.createConnection,
+      getUserMedia: getUserMedia ?? device.getUserMedia,
+      getDisplayMedia: getDisplayMedia === 'notInThisBrowser' ? undefined : getDisplayMedia,
+      relayOnly: addressChoice.relayOnly ?? false,
+      hideAddress: addressChoice.hideAddress,
+      videoQuality,
+      schedule: hub.scheduler.schedule,
+      now: () => clockMs,
+    })
+  }
+
+  const startChoosing = async (identity: Identity, addressChoice: { relayOnly?: boolean; hideAddress?: boolean }) => {
+    const session = start(identity, undefined, undefined, addressChoice)
+    await vi.waitFor(() => expect(session.status.value).toBe('online'))
+    return session
+  }
+
+  const transportPolicies = () => network.connections.map((connection) => connection.config.iceTransportPolicy)
+
+  const startOnline = async (identity: Identity, videoQuality?: VideoQuality, getUserMedia?: () => Promise<MediaStream>) => {
+    const session = start(identity, videoQuality, getUserMedia)
+    await vi.waitFor(() => expect(session.status.value).toBe('online'))
+    return session
+  }
+
+  const personIn = (session: Session, identity: Identity): Person => {
+    const person = session.people.value.find((candidate) => candidate.id === hub.idOf(identity))
+    if (!person) throw new Error(`${identity.name} is not present`)
+    return person
+  }
+
+  const meet = async (a: Session, aIdentity: Identity, b: Session, bIdentity: Identity) => {
+    hub.introduce(aIdentity, bIdentity)
+    await vi.waitFor(() => {
+      expect(personIn(a, bIdentity).connected.value).toBe(true)
+      expect(personIn(b, aIdentity).connected.value).toBe(true)
+    })
+  }
+
+  const firstDescriptionSentBy = (identity: Identity) =>
+    hub
+      .sentBy(identity)
+      .flatMap((message) => (message.type === 'signal' && message.payload.kind === 'description' ? [message.payload.description.type] : []))
+      .at(0)
+
+  const sendingTracks = () => network.connections.flatMap((connection) => connection.getSenders()).filter((sender) => sender.track !== null)
+
+  beforeEach(() => {
+    hub = new FakeSignalingHub()
+    network = new FakeRtcNetwork()
+    clockMs = 0
+    cameras.clear()
+    displays.clear()
+    screenCapture = 'eachOnTheirOwnDisplay'
+  })
+
+  it('is connecting until welcomed, then online', async () => {
+    const session = start(ana)
+    expect(session.status.value).toBe('connecting')
+    await vi.waitFor(() => expect(session.status.value).toBe('online'))
+  })
+
+  it('enters the room it joins', async () => {
+    const anaSession = await startOnline(ana)
+    anaSession.join(room)
+    expect(hub.roomOf(ana)).toBe(room)
+  })
+
+  it('lists people as they arrive and shows the safety code both sides agreed on', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await meet(anaSession, ana, bobSession, bob)
+    await vi.waitFor(() => {
+      expect(personIn(anaSession, bob).safetyCheck.value).toEqual({ outcome: 'agreed', code: expect.stringMatching(/^\d{4} \d{4} \d{4}$/) })
+      expect(personIn(bobSession, ana).safetyCheck.value).toEqual(personIn(anaSession, bob).safetyCheck.value)
+    })
+  })
+
+  it('shows no safety code when the connection opens, before both sides finished the exchange', async () => {
+    const anaSession = await startOnline(ana)
+    await startOnline(bob)
+    hub.introduce(ana, bob)
+    const bobAtAna = personIn(anaSession, bob)
+    const checkWhenConnected: SafetyCheck[] = []
+    bobAtAna.connected.subscribe((connected) => {
+      if (connected) checkWhenConnected.push(bobAtAna.safetyCheck.value)
+    })
+    await vi.waitFor(() => expect(checkWhenConnected).toEqual([{ outcome: 'pending' }]))
+  })
+
+  it('says the safety check failed when the other side breaks the exchange', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await meet(anaSession, ana, bobSession, bob)
+    await vi.waitFor(() => expect(personIn(anaSession, bob).safetyCheck.value.outcome).toBe('agreed'))
+    network.connections[1]?.pairedChannels[0]?.send(JSON.stringify({ type: 'safetyNonce', nonce: 'b2'.repeat(32) }))
+    await vi.waitFor(() => expect(personIn(anaSession, bob).safetyCheck.value).toEqual({ outcome: 'failed' }))
+  })
+
+  it('lets the id the server gave it decide who makes the first offer', async () => {
+    const bobSession = await startOnline(bob)
+    const anaSession = await startOnline(ana)
+    await meet(anaSession, ana, bobSession, bob)
+    expect(hub.idOf(bob) < hub.idOf(ana)).toBe(true)
+    expect([firstDescriptionSentBy(ana), firstDescriptionSentBy(bob)]).toEqual(['offer', 'answer'])
+  })
+
+  it('points out someone who just arrived, and nobody who was already there', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    hub.introduce(ana, bob)
+    expect(anaSession.latestArrival.value).toBe(personIn(anaSession, bob))
+    expect(bobSession.latestArrival.value).toBeNull()
+  })
+
+  it('stops pointing out an arrival after they have been there a while', async () => {
+    const anaSession = await startOnline(ana)
+    await startOnline(bob)
+    hub.introduce(ana, bob)
+    hub.scheduler.runPending()
+    expect(anaSession.latestArrival.value).toBeNull()
+    expect(hub.scheduler.delays).toEqual([6000])
+  })
+
+  it('stops pointing out an arrival who leaves again', async () => {
+    const anaSession = await startOnline(ana)
+    await startOnline(bob)
+    hub.introduce(ana, bob)
+    hub.separate(ana, bob)
+    expect(anaSession.latestArrival.value).toBeNull()
+  })
+
+  it('keeps pointing out the latest arrival for its whole while, whoever arrived before', async () => {
+    const cleo: Identity = { secret: 'c', name: 'Cleo' }
+    const anaSession = await startOnline(ana)
+    await startOnline(bob)
+    await startOnline(cleo)
+    hub.introduce(ana, bob)
+    const bobHasBeenThereAWhile = hub.scheduler.takePending()
+    hub.introduce(ana, cleo)
+    bobHasBeenThereAWhile.forEach((task) => task())
+    expect(anaSession.latestArrival.value).toBe(personIn(anaSession, cleo))
+  })
+
+  describe('chat lines', () => {
+    const cleo: Identity = { secret: 'c', name: 'Cleo' }
+    const textsAt = (session: Session) => session.roomChat.value.map((line) => `${line.author}: ${line.text}`)
+
+    it('keeps only the most recent five hundred, in order, and still counts every one', async () => {
+      const anaSession = await startOnline(ana)
+      for (let line = 1; line <= 503; line += 1) anaSession.broadcastChat(`line ${line}`)
+      expect(anaSession.roomChat.value).toHaveLength(500)
+      expect([anaSession.roomChat.value.at(0)?.text, anaSession.roomChat.value.at(-1)?.text]).toEqual(['line 4', 'line 503'])
+      expect(anaSession.chatLinesSoFar.value).toBe(503)
+    })
+
+    it('starts counting again in the next room', async () => {
+      const anaSession = await startOnline(ana)
+      anaSession.join(room)
+      anaSession.broadcastChat('hello')
+      anaSession.join(room)
+      expect(anaSession.chatLinesSoFar.value).toBe(0)
+    })
+
+    it('drops what one person sends beyond five lines a second, and still takes lines from the others', async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      const cleoSession = await startOnline(cleo)
+      await meet(anaSession, ana, bobSession, bob)
+      await meet(anaSession, ana, cleoSession, cleo)
+      await vi.waitFor(() => expect(anaSession.people.value.map((person) => person.name.value)).toEqual(['Bob', 'Cleo']))
+      for (let line = 1; line <= 8; line += 1) bobSession.broadcastChat(`flood ${line}`)
+      cleoSession.broadcastChat('still here')
+      await vi.waitFor(() => expect(textsAt(anaSession)).toContain('Cleo: still here'))
+      expect(textsAt(anaSession).filter((text) => text.startsWith('Bob'))).toEqual([1, 2, 3, 4, 5].map((line) => `Bob: flood ${line}`))
+    })
+
+    it('takes lines from that person again a second later', async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      for (let line = 1; line <= 8; line += 1) bobSession.broadcastChat(`flood ${line}`)
+      await vi.waitFor(() => expect(anaSession.roomChat.value).toHaveLength(5))
+      clockMs += 1000
+      bobSession.broadcastChat('sorry about that')
+      await vi.waitFor(() => expect(anaSession.roomChat.value.at(-1)?.text).toBe('sorry about that'))
+    })
+  })
+
+  describe('hiding my address', () => {
+    const relay = [{ urls: ['turn:relay.example:3478'], username: 'u', credential: 'c' }]
+
+    it('is possible when the server offers a relay', async () => {
+      hub.iceServers = relay
+      expect((await startOnline(ana)).canHideAddress.value).toBe(true)
+    })
+
+    it('is not possible when the server offers no relay', async () => {
+      hub.iceServers = [{ urls: ['stun:stun.example:3478'] }]
+      expect((await startOnline(ana)).canHideAddress.value).toBe(false)
+    })
+
+    it('sends everything of mine through the relay, while the others connect as they chose', async () => {
+      hub.iceServers = relay
+      const anaSession = await startChoosing(ana, { hideAddress: true })
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      expect(transportPolicies()).toEqual(['relay', 'all'])
+    })
+
+    const waitUntilNegotiated = () =>
+      vi.waitFor(() =>
+        expect(network.connections.map((connection) => [connection.signalingState, connection.remoteDescription !== null])).toEqual([
+          ['stable', true],
+          ['stable', true],
+        ]),
+      )
+
+    it('connects to nobody while the server offers no relay to hide behind', async () => {
+      await startChoosing(ana, { hideAddress: true })
+      await startOnline(bob)
+      hub.introduce(ana, bob)
+      await waitUntilNegotiated()
+      expect(transportPolicies()).toEqual(['relay', 'all'])
+      expect(network.connections.map((connection) => connection.connectionState)).toEqual(['new', 'new'])
+    })
+
+    it('connects directly once I stop hiding', async () => {
+      const anaSession = await startChoosing(ana, { hideAddress: true })
+      const bobSession = await startOnline(bob)
+      hub.introduce(ana, bob)
+      await waitUntilNegotiated()
+      anaSession.setHideAddress(false)
+      await vi.waitFor(() => {
+        expect(personIn(anaSession, bob).connected.value).toBe(true)
+        expect(personIn(bobSession, ana).connected.value).toBe(true)
+      })
+      expect(transportPolicies()).toEqual(['all', 'all'])
+    })
+
+    it('tells me when it cannot hide my address, until I stop asking', async () => {
+      const anaSession = await startChoosing(ana, { hideAddress: true })
+      expect(anaSession.cannotHideAddress.value).toBe(true)
+      anaSession.setHideAddress(false)
+      expect(anaSession.cannotHideAddress.value).toBe(false)
+    })
+
+    it('has nothing to tell me while it can hide my address', async () => {
+      hub.iceServers = relay
+      expect((await startChoosing(ana, { hideAddress: true })).cannotHideAddress.value).toBe(false)
+    })
+
+    it('has nothing to tell me when I did not ask to hide my address', async () => {
+      expect((await startOnline(ana)).cannotHideAddress.value).toBe(false)
+    })
+
+    it('does not say it cannot hide my address before the server has answered', () => {
+      expect(start(ana, undefined, undefined, { hideAddress: true }).cannotHideAddress.value).toBe(false)
+    })
+
+    it('moves a running call onto the relay when I choose it, and back when I stop', async () => {
+      hub.iceServers = relay
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      anaSession.setHideAddress(true)
+      expect(anaSession.hidesAddress.value).toBe(true)
+      expect(transportPolicies()).toEqual(['relay', 'all'])
+      expect(network.connections.map((connection) => connection.iceRestarts)).toEqual([1, 0])
+      await vi.waitFor(() => expect(network.connections.map((connection) => connection.signalingState)).toEqual(['stable', 'stable']))
+      anaSession.setHideAddress(false)
+      expect(transportPolicies()).toEqual(['all', 'all'])
+      expect(network.connections.map((connection) => connection.iceRestarts)).toEqual([2, 0])
+    })
+
+    it('leaves a running call alone when I choose what I already had', async () => {
+      hub.iceServers = relay
+      const anaSession = await startChoosing(ana, { hideAddress: true })
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      anaSession.setHideAddress(true)
+      expect(network.connections.map((connection) => connection.iceRestarts)).toEqual([0, 0])
+    })
+
+    it('stays on the relay whatever I choose when the address bar forces it', async () => {
+      const anaSession = await startChoosing(ana, { relayOnly: true })
+      const bobSession = await startOnline(bob)
+      hub.introduce(ana, bob)
+      await vi.waitFor(() => expect(network.connections).toHaveLength(2))
+      anaSession.setHideAddress(false)
+      expect(transportPolicies()).toEqual(['relay', 'all'])
+      expect(bobSession.hidesAddress.value).toBe(false)
+    })
+  })
+
+  it('starts with the name it was given', async () => {
+    const anaSession = await startOnline(ana)
+    expect(anaSession.name.value).toBe('Ana')
+  })
+
+  it('does not know a person by name until they connect, then learns it from them', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    hub.introduce(ana, bob)
+    expect(personIn(anaSession, bob).name.value).toBeNull()
+    await vi.waitFor(() => {
+      expect(personIn(anaSession, bob).name.value).toBe('Bob')
+      expect(personIn(bobSession, ana).name.value).toBe('Ana')
+    })
+  })
+
+  it('tells everyone when someone changes their name', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await meet(anaSession, ana, bobSession, bob)
+    anaSession.rename('  Ana Lopez ')
+    expect(anaSession.name.value).toBe('Ana Lopez')
+    await vi.waitFor(() => expect(personIn(bobSession, ana).name.value).toBe('Ana Lopez'))
+  })
+
+  it('takes a new name without the characters a name cannot have, and no longer than a name may be', async () => {
+    const anaSession = await startOnline(ana)
+    anaSession.rename(`<Ana>\u202E ${'a'.repeat(40)}`)
+    expect(anaSession.name.value).toBe(`Ana ${'a'.repeat(20)}`)
+  })
+
+  it.each([[''], ['   '], ['\u{1F389}']])('keeps the old name when asked to change it to %j', async (name) => {
+    const anaSession = await startOnline(ana)
+    anaSession.rename(name)
+    expect(anaSession.name.value).toBe('Ana')
+  })
+
+  it('previews the camera without entering a room', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    expect(anaSession.localStream.value).not.toBeNull()
+    expect(hub.roomOf(ana)).toBeNull()
+  })
+
+  it('shares media with everyone in the room', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    anaSession.join(room)
+    bobSession.join(room)
+    await meet(anaSession, ana, bobSession, bob)
+    await anaSession.startMedia()
+    await bobSession.startMedia()
+    await vi.waitFor(() => {
+      expect(personIn(anaSession, bob).remoteStream.value).not.toBeNull()
+      expect(personIn(bobSession, ana).remoteStream.value).not.toBeNull()
+    })
+  })
+
+  it('shares media that was already on before joining', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await anaSession.startMedia()
+    anaSession.join(room)
+    bobSession.join(room)
+    await meet(anaSession, ana, bobSession, bob)
+    await vi.waitFor(() => expect(personIn(bobSession, ana).remoteStream.value?.getTracks()).toHaveLength(2))
+  })
+
+  it('keeps chat working when the camera is blocked', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    anaSession.join(room)
+    bobSession.join(room)
+    await meet(anaSession, ana, bobSession, bob)
+    const anaCamera = cameras.get(ana.secret) as Camera
+    anaCamera.blocked = true
+    await anaSession.startMedia()
+    expect(anaSession.mediaBlocked.value).toBe(true)
+    expect(anaSession.status.value).toBe('online')
+    anaSession.broadcastChat('no camera here')
+    await vi.waitFor(() => expect(bobSession.roomChat.value).toEqual([{ mine: false, author: 'Ana', text: 'no camera here' }]))
+    expect(anaSession.roomChat.value).toEqual([{ mine: true, author: 'Ana', text: 'no camera here' }])
+  })
+
+  it('signs chat with the new name after a rename', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await meet(anaSession, ana, bobSession, bob)
+    anaSession.rename('Ana Lopez')
+    anaSession.broadcastChat('hi')
+    await vi.waitFor(() => expect(bobSession.roomChat.value).toEqual([{ mine: false, author: 'Ana Lopez', text: 'hi' }]))
+    expect(anaSession.roomChat.value).toEqual([{ mine: true, author: 'Ana Lopez', text: 'hi' }])
+  })
+
+  it('mutes and unmutes the microphone and camera', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    anaSession.toggleMic()
+    anaSession.toggleCamera()
+    const stream = cameras.get(ana.secret)?.streams[0] as FakeMediaStream
+    expect(anaSession.micOn.value).toBe(false)
+    expect(anaSession.cameraOn.value).toBe(false)
+    expect(stream.getAudioTracks()[0]?.enabled).toBe(false)
+    expect(stream.getVideoTracks()[0]?.enabled).toBe(false)
+    anaSession.toggleMic()
+    expect(stream.getAudioTracks()[0]?.enabled).toBe(true)
+  })
+
+  it('asks the camera for high quality unless told otherwise', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    expect(anaSession.videoQuality.value).toBe('high')
+    expect(cameras.get(ana.secret)?.requests).toEqual([{ audio: true, video: videoConstraints('high') }])
+  })
+
+  it('asks the camera for the quality it was started with', async () => {
+    const anaSession = await startOnline(ana, 'low')
+    await anaSession.startMedia()
+    expect(cameras.get(ana.secret)?.requests).toEqual([{ audio: true, video: videoConstraints('low') }])
+  })
+
+  it('changes the quality of the camera while it is on', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    anaSession.setVideoQuality('high')
+    const stream = cameras.get(ana.secret)?.streams[0] as FakeMediaStream
+    expect(anaSession.videoQuality.value).toBe('high')
+    await vi.waitFor(() => expect(stream.getVideoTracks()[0]?.constraints).toEqual(videoConstraints('high')))
+  })
+
+  it('uses a quality chosen before the camera is on', async () => {
+    const anaSession = await startOnline(ana)
+    anaSession.setVideoQuality('low')
+    await anaSession.startMedia()
+    expect(cameras.get(ana.secret)?.requests).toEqual([{ audio: true, video: videoConstraints('low') }])
+  })
+
+  it('leaves the room, forgets everyone and releases the camera', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    anaSession.join(room)
+    bobSession.join(room)
+    await meet(anaSession, ana, bobSession, bob)
+    await anaSession.startMedia()
+    anaSession.broadcastChat('bye')
+    anaSession.leave()
+    const stream = cameras.get(ana.secret)?.streams[0] as FakeMediaStream
+    expect(hub.roomOf(ana)).toBeNull()
+    expect(anaSession.people.value).toEqual([])
+    expect(anaSession.roomChat.value).toEqual([])
+    expect(anaSession.localStream.value).toBeNull()
+    expect(stream.getTracks().every((track) => track.stopped)).toBe(true)
+  })
+
+  it('starts with the camera and microphone on again after leaving with them off', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    anaSession.toggleMic()
+    anaSession.toggleCamera()
+    anaSession.leave()
+    await anaSession.startMedia()
+    expect([anaSession.micOn.value, anaSession.cameraOn.value]).toEqual([true, true])
+  })
+
+  it('reports a full room, releases the camera and recovers after leaving', async () => {
+    const anaSession = await startOnline(ana)
+    await anaSession.startMedia()
+    anaSession.join(room)
+    hub.send(ana, { type: 'roomFull' })
+    const stream = cameras.get(ana.secret)?.streams[0] as FakeMediaStream
+    expect(anaSession.status.value).toBe('roomFull')
+    expect(anaSession.localStream.value).toBeNull()
+    expect(stream.getTracks().every((track) => track.stopped)).toBe(true)
+    anaSession.leave()
+    expect(anaSession.status.value).toBe('online')
+  })
+
+  it('forgets everyone and reconnects while signaling is down', async () => {
+    const anaSession = await startOnline(ana)
+    const bobSession = await startOnline(bob)
+    await meet(anaSession, ana, bobSession, bob)
+    hub.drop(ana)
+    expect(anaSession.status.value).toBe('reconnecting')
+    expect(anaSession.people.value).toEqual([])
+  })
+
+  it('stops when the same person opens vmux in another tab', async () => {
+    const anaSession = await startOnline(ana)
+    hub.send(ana, { type: 'replaced' })
+    expect(anaSession.status.value).toBe('replaced')
+  })
+
+  describe('what I am showing', () => {
+    const together = async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      return { anaSession, bobSession }
+    }
+    const bobIsToldAnaShowsHerCamera = (bobSession: Session) => personIn(bobSession, ana).showing.value.camera
+
+    it('is no camera until my camera is on, then my camera', async () => {
+      const { anaSession, bobSession } = await together()
+      await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(false))
+      await anaSession.startMedia()
+      await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(true))
+    })
+
+    it('is no camera while my camera is switched off', async () => {
+      const { anaSession, bobSession } = await together()
+      await anaSession.startMedia()
+      anaSession.toggleCamera()
+      await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(false))
+      anaSession.toggleCamera()
+      await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(true))
+    })
+
+    it('is told to someone who arrives later', async () => {
+      const anaSession = await startOnline(ana)
+      await anaSession.startMedia()
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      await vi.waitFor(() => expect(personIn(bobSession, ana).remoteStream.value?.id).toBe('cam-0'))
+      expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(true)
+    })
+  })
+
+  describe('sharing my screen', () => {
+    const together = async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      return { anaSession, bobSession }
+    }
+    const anasScreen = () => displays.get(ana.secret)?.screens.at(-1) as FakeMediaStream
+    const whatBobGetsFromAna = (bobSession: Session) => {
+      const { remoteStream, screen } = personIn(bobSession, ana)
+      return { camera: remoteStream.value?.id ?? null, screen: screen.value?.id ?? null }
+    }
+    const videoSentByAna = () =>
+      sendingTracks()
+        .filter((sender) => sender.track?.kind === 'video')
+        .map((sender) => sender.track?.id)
+
+    it('is possible where the browser can capture a screen', async () => {
+      expect((await startOnline(ana)).canShareScreen).toBe(true)
+      screenCapture = 'notInThisBrowser'
+      const bobSession = await startOnline(bob)
+      expect(bobSession.canShareScreen).toBe(false)
+      await bobSession.shareScreen()
+      expect(bobSession.screen.value).toBeNull()
+    })
+
+    it('shows everyone my screen next to my camera, and only my camera again when I stop', async () => {
+      const { anaSession, bobSession } = await together()
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      expect(anaSession.screen.value).toBe(anasScreen())
+      expect(videoSentByAna()).toEqual(['cam-0-video-1', 'screen-0-video-0'])
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: 'cam-0', screen: 'screen-0' }))
+      anaSession.stopSharingScreen()
+      expect(anaSession.screen.value).toBeNull()
+      expect(anasScreen().getTracks().every((track) => track.stopped)).toBe(true)
+      expect(videoSentByAna()).toEqual(['cam-0-video-1'])
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: 'cam-0', screen: null }))
+    })
+
+    it('keeps my microphone and camera running while I share', async () => {
+      const { anaSession } = await together()
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      const mine = cameras.get(ana.secret)?.streams[0] as FakeMediaStream
+      expect(anaSession.localStream.value).toBe(mine)
+      expect(mine.getTracks().some((track) => track.stopped)).toBe(false)
+    })
+
+    it('works with my camera blocked, and shows nothing once I stop', async () => {
+      const { anaSession, bobSession } = await together()
+      ;(cameras.get(ana.secret) as Camera).blocked = true
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: null, screen: 'screen-0' }))
+      anaSession.stopSharingScreen()
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: null, screen: null }))
+      expect(personIn(bobSession, ana).showing.value.camera).toBe(false)
+    })
+
+    it('shows my screen to someone who arrives while I am sharing', async () => {
+      const anaSession = await startOnline(ana)
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: 'cam-0', screen: 'screen-0' }))
+    })
+
+    it('shows the next screen I share too', async () => {
+      const { anaSession, bobSession } = await together()
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      anaSession.stopSharingScreen()
+      await anaSession.shareScreen()
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: 'cam-0', screen: 'screen-1' }))
+    })
+
+    it('stops when the browser stops the capture', async () => {
+      const { anaSession, bobSession } = await together()
+      await anaSession.startMedia()
+      await anaSession.shareScreen()
+      stopFromTheBrowser(anasScreen())
+      expect(anaSession.screen.value).toBeNull()
+      expect(videoSentByAna()).toEqual(['cam-0-video-1'])
+      await vi.waitFor(() => expect(whatBobGetsFromAna(bobSession)).toEqual({ camera: 'cam-0', screen: null }))
+    })
+
+    it('shares nothing when I dismiss the picker, and lets me try again', async () => {
+      const { anaSession } = await together()
+      const display = displays.get(ana.secret) as FakeDisplay
+      display.pickerDismissed = true
+      await anaSession.shareScreen()
+      expect(anaSession.screen.value).toBeNull()
+      display.pickerDismissed = false
+      await anaSession.shareScreen()
+      expect(anaSession.screen.value).toBe(anasScreen())
+    })
+
+    it('opens one picker at a time', async () => {
+      const picker = pendingDisplay()
+      screenCapture = picker.getDisplayMedia
+      const anaSession = await startOnline(ana)
+      const first = anaSession.shareScreen()
+      const second = anaSession.shareScreen()
+      picker.pick()
+      await Promise.all([first, second])
+      expect(picker.pickers).toBe(1)
+    })
+
+    it('does not share a screen picked after I left', async () => {
+      const picker = pendingDisplay()
+      screenCapture = picker.getDisplayMedia
+      const anaSession = await startOnline(ana)
+      const sharing = anaSession.shareScreen()
+      anaSession.leave()
+      const screen = picker.pick()
+      await sharing
+      expect(anaSession.screen.value).toBeNull()
+      expect(screen.getTracks().every((track) => track.stopped)).toBe(true)
+    })
+
+    it.each([
+      ['I leave the room', (session: Session) => session.leave()],
+      ['the same person opens vmux in another tab', () => hub.send(ana, { type: 'replaced' })],
+      ['the session ends', (session: Session) => session.dispose()],
+    ])('stops when %s', async (_reason, end) => {
+      const { anaSession } = await together()
+      await anaSession.shareScreen()
+      end(anaSession)
+      expect(anaSession.screen.value).toBeNull()
+      expect(anasScreen().getTracks().every((track) => track.stopped)).toBe(true)
+    })
+
+    it('keeps sharing through a signaling reconnect', async () => {
+      const { anaSession } = await together()
+      await anaSession.shareScreen()
+      hub.drop(ana)
+      expect(anaSession.screen.value).toBe(anasScreen())
+    })
+  })
+
+  describe('someone I cannot reach', () => {
+    const together = async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      return { anaSession, bobSession }
+    }
+
+    it('stays in the room, marked as out of reach', async () => {
+      const { anaSession } = await together()
+      network.connections.forEach((connection) => connection.fail())
+      expect(personIn(anaSession, bob).reachable.value).toBe(false)
+      expect(personIn(anaSession, bob).name.value).toBe('Bob')
+    })
+
+    it('is within reach again once the connection recovers', async () => {
+      const { anaSession } = await together()
+      network.connections.forEach((connection) => connection.fail())
+      network.connections.forEach((connection) => connection.recover())
+      expect(personIn(anaSession, bob).reachable.value).toBe(true)
+    })
+
+    it('is forgotten when they leave', async () => {
+      const { anaSession } = await together()
+      network.connections.forEach((connection) => connection.fail())
+      hub.send(ana, { type: 'peerLeft', peerId: hub.idOf(bob) })
+      expect(anaSession.people.value).toEqual([])
+    })
+  })
+
+  describe('while the camera prompt is open', () => {
+    it('asks only once', async () => {
+      const prompt = pendingCamera()
+      const anaSession = await startOnline(ana, undefined, prompt.getUserMedia)
+      const first = anaSession.startMedia()
+      const second = anaSession.startMedia()
+      prompt.grant()
+      await Promise.all([first, second])
+      expect(prompt.requests).toBe(1)
+    })
+
+    it('keeps the camera off when the room turns out to be full', async () => {
+      const prompt = pendingCamera()
+      const anaSession = await startOnline(ana, undefined, prompt.getUserMedia)
+      const bobSession = await startOnline(bob)
+      await meet(anaSession, ana, bobSession, bob)
+      const starting = anaSession.startMedia()
+      hub.send(ana, { type: 'roomFull' })
+      const stream = prompt.grant()
+      await starting
+      expect(sendingTracks()).toEqual([])
+      expect(anaSession.localStream.value).toBeNull()
+      expect(stream.getTracks().every((track) => track.stopped)).toBe(true)
+    })
+
+    it('keeps the camera off when leaving before allowing it', async () => {
+      const prompt = pendingCamera()
+      const anaSession = await startOnline(ana, undefined, prompt.getUserMedia)
+      const starting = anaSession.startMedia()
+      anaSession.leave()
+      const stream = prompt.grant()
+      await starting
+      expect(anaSession.localStream.value).toBeNull()
+      expect(anaSession.mediaBlocked.value).toBe(false)
+      expect(stream.getTracks().every((track) => track.stopped)).toBe(true)
+    })
+  })
+})

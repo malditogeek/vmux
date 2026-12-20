@@ -1,0 +1,56 @@
+import type { ComponentChildren } from 'preact'
+import { placeProperties, type TilePlace } from './tilePlaces.ts'
+import { Icon } from './Icon.tsx'
+import { MediaView } from './MediaView.tsx'
+import { SlidingText } from './SlidingText.tsx'
+import type { Enlarge } from './spotlight.ts'
+
+type VideoTileProps = {
+  name: string
+  stream: MediaStream | null
+  muted?: boolean
+  cameraOff?: boolean
+  trouble?: string | undefined
+  showsScreen?: boolean
+  mirrored?: boolean
+  videoLabel: string
+  place?: TilePlace | undefined
+  enlarge?: Enlarge | undefined
+  nameTag?: ComponentChildren
+  children?: ComponentChildren
+}
+
+export function VideoTile({ name, stream, muted = false, cameraOff = false, trouble, showsScreen = false, mirrored = false, videoLabel, place, enlarge, nameTag, children }: VideoTileProps) {
+  return (
+    <section
+      class="tile ticked"
+      aria-label={name}
+      data-place={place && placeName(place)}
+      data-showing={showsScreen ? 'screen' : undefined}
+      data-mirrored={mirrored || undefined}
+      style={place && placeProperties(place)}
+    >
+      <MediaView kind="video" stream={stream} muted={muted} label={videoLabel} />
+      {cameraOff && (
+        <p class="camera-off label">
+          <Icon name="cameraOff" />
+          Camera off
+        </p>
+      )}
+      {trouble && (
+        <p class="tile-trouble label" role="status">
+          {trouble}
+        </p>
+      )}
+      {enlarge && <button type="button" class="tile-enlarge" aria-label="Enlarge" aria-pressed={enlarge.on} onClick={enlarge.toggle} />}
+      <footer>
+        <span class="name">{nameTag ?? <SlidingText text={name} />}</span>
+        {children}
+      </footer>
+    </section>
+  )
+}
+
+function placeName(place: TilePlace): 'corner' | 'stage' {
+  return place === 'corner' ? 'corner' : 'stage'
+}

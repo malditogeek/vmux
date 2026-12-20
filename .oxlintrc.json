@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "oxc"],
+  "jsPlugins": ["./lint/vmuxRules.js"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "vmux/no-comments": "error",
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]
+  }
+}

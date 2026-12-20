@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.git
+e2e/artifacts
+playwright-report
+test-results
+.superpowers
+playground
+**/node_modules
+.cloudflare

@@ -1,0 +1,29 @@
+import { isOneOf } from '../../shared/untrustedJson.ts'
+
+export const VIDEO_QUALITIES = ['low', 'standard', 'high'] as const
+
+export type VideoQuality = (typeof VIDEO_QUALITIES)[number]
+
+export const DEFAULT_VIDEO_QUALITY: VideoQuality = 'high'
+
+export const VIDEO_SIZES: Record<VideoQuality, { width: number; height: number; frameRate: number }> = {
+  low: { width: 640, height: 360, frameRate: 15 },
+  standard: { width: 1280, height: 720, frameRate: 30 },
+  high: { width: 1920, height: 1080, frameRate: 30 },
+}
+
+const STORAGE_KEY = 'vmux.videoQuality'
+
+export function videoConstraints(quality: VideoQuality): MediaTrackConstraints {
+  const { width, height, frameRate } = VIDEO_SIZES[quality]
+  return { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: frameRate } }
+}
+
+export function loadVideoQuality(storage: Storage): VideoQuality {
+  const stored = storage.getItem(STORAGE_KEY)
+  return isOneOf(stored, VIDEO_QUALITIES) ? stored : DEFAULT_VIDEO_QUALITY
+}
+
+export function saveVideoQuality(storage: Storage, quality: VideoQuality): void {
+  storage.setItem(STORAGE_KEY, quality)
+}

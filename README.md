@@ -1,57 +1,77 @@
-![VMUX](http://i.imgur.com/ykMRrTV.png)
+![vmux: private video calls in one click](client/public/social.jpg)
 
-## Secure P2P text, audio and video chats in your browser using WebRTC
+## Private P2P video chat in your browser using WebRTC
 
-VMUX is a Skype/Hangouts alternative that runs in the browser. It's built on top of WebRTC so you don't need to install any plugins or use Flash. You can do one-to-one or multi-party video calls and all the communications are P2P and encrypted.
+vmux runs in the browser with no plugins. Video, sound and chat go straight from browser to browser, encrypted by WebRTC (DTLS/SRTP). Every person's tile shows a **safety code**: read it out loud, and if it matches on both screens, nobody is listening in.
 
-You can use it at [https://vmux.co](https://vmux.co)
+- **Start video call**: makes a room with a random ID and puts you in it, camera and mic on. Share the ID or the link.
+- **Join video call**: type the ID or open the link. A lobby previews your camera and mic before you join.
+- **In the chat**: up to 6 people, text chat, three video qualities (360p, 720p, 1080p, starting at 1080p), sharing a screen, window or tab next to your camera, and a name you can edit on your own tile. With two people the other person fills the screen and you sit in the corner; with more, everybody gets an equal tile, a shared screen takes the stage, and clicking any tile puts that one on the stage instead.
 
-Have any questions? Join the conversation at [![Gitter](https://badges.gitter.im/malditogeek/vmux.png)](https://gitter.im/malditogeek/vmux)
+There are no accounts. You get a random four character name, kept in your browser. The server never sees names.
 
-There is also a talk about VMUX from FutureJS here: <https://www.youtube.com/watch?v=T6iaHbrxKKQ>
+vmux is a one-click-to-meeting project: one click starts a call, one link joins it. It favours simplicity everywhere, in what you see, in the code and in how it runs, and it should stay that way.
 
-## Browser support
+## A call from a link or a script
 
-VMUX works on the lastest stable versions of Chrome, Chrome for Android, Firefox, Firefox for Android and Opera.
+Opening `/new` is the click: the browser lands in a new call. A program that asks for the same address gets the link instead, with no key and no sign-up:
 
-For more info about WebRTC browser support go to [WebRTC.org](http://webrtc.org/).
+```sh
+curl https://vmux.co/new
+{"url":"https://vmux.co/room/k3fp-9xqa-m2tc"}
+```
 
-## Getting started
+Share the `url`, not `/new`: every request makes a different call. The link does not expire, the call holds up to 6 people, and anyone who has the link can join. The same notes are at [`/llms.txt`](https://vmux.co/llms.txt) for AI agents.
 
-Prerequisite: Redis
+## Run it
 
-If you already have a working Node/NPM environment, should be as easy as:
+All you need is Docker.
 
-    npm install
-    gulp
-    npm start
+```sh
+docker compose up
+```
 
-( if `gulp` is not installed globally, do `npm i -g gulp` in a terminal. 
-Use `sudo` in front of it if you get the EACCESS error. [See here](https://github.com/gulpjs/gulp/blob/master/docs/getting-started.md#getting-started) for more help )
+Open <http://localhost:5050>. To chat with yourself, use a normal and a private window, or two different browsers. Two windows of the same browser share your identity, so the second one takes over from the first.
 
-Point your browser to [localhost:5000](http://localhost:5000/)
+If dependencies change and the app container complains about missing packages, run `docker compose down -v` to refresh the `node_modules` volume.
 
-## Deployment
+## Host it yourself
 
-If you're going to run VMUX in production, make sure you create your own Twitter app for authentication and it's [configured properly](http://i.imgur.com/jlIuRQl.png).
+The Dockerfile makes a small production image: the server, the built app and nothing to develop with, running as a user without privileges.
 
-## Development
+```sh
+docker build --target runtime -t vmux .
+docker run -p 5000:5000 -e STUN_URLS=stun:stun.cloudflare.com:3478 vmux
+```
 
-```gulp``` can be used with ```--debug``` option to bundle VMUX with source maps which provides debugging with coffescript files to browsers that support it.
-With ```--debug``` and ```--bundleMode=browserify```, source maps are generated at the end of the files ```site.js``` and ```vmux.js```.
-and with ```--debug--``` and ```--bundleMode=webpack```, two additional files are generated, ```vmux.js.map``` and ```site.js.map``` for source maps.
+Without Docker, `npm run build && npm start` does the same.
 
-Firebug debugger provides better results when debugging coffeescript files. Chrome has few bugs with source maps, for example there are some lines where we cannot put a breakpoint ([see here](https://code.google.com/p/chromium/issues/list?can=2&q=sourcemap+breakpoint&colspec=ID+Pri+M+Iteration+ReleaseBlock+Cr+Status+Owner+Summary+OS+Modified&x=m&y=releaseblock&cells=tiles)).
+| Setting | What for |
+|---|---|
+| `STUN_URLS` | How browsers find a route to each other. Without it only people on the same network connect |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | A Cloudflare Realtime TURN key, for people who cannot connect directly. Optional |
+| `PORT` | 5000 unless set |
 
-The default coffeescript compiler is used when you bundle VMUX with ```gulp``` (to set it explicitly, you can use the option ```--coffeeScriptCompiler=coffeeScript```)
-or you can use coffee-script-redux (coffee-script 2) [compiler](https://github.com/michaelficarra/CoffeeScriptRedux) by using ```coffeeScriptCompiler=coffeeScriptRedux``` to have a better coffeescript debbuging experience.
+The server speaks plain HTTP. Browsers only hand over the camera on HTTPS, so put an HTTPS proxy in front of it. The proxy has to:
 
-You can also change the port by setting PORT value : ```PORT=4000 npm start``` and the environment with : ```NODE_ENV=production npm start```
+- pass WebSocket upgrades for `/ws`;
+- keep the `Host` header as the browser sent it, because the server refuses a socket whose `Origin` names another host;
+- set `X-Forwarded-For`. The server limits connections per address and reads the address from the last entry of that header. Without a proxy that writes it, any client can write its own.
+
+## Develop
+
+| | With Docker | With Node 26+ |
+|---|---|---|
+| Typecheck, lint, tests | `docker compose run --rm app npm run check` | `npm run check` |
+| Browser tests | `docker compose --profile e2e run --build --rm e2e` | `npm run e2e` |
+| Production build | `docker compose run --rm app npm run build` | `npm run build && npm start` |
+
+Coding agents: see [AGENTS.md](AGENTS.md).
 
 ## Author
 
-[Mauro Pompilio](https://twitter.com/malditogeek)
+[Mauro Pompilio](https://github.com/malditogeek)
 
 ## License
 
-VMUX is released under the BSD license.
+vmux is released under the BSD license.

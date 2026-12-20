@@ -1,20 +1,28 @@
-# DOCKER-VERSION 0.6.1
+FROM node:26-slim AS base
+WORKDIR /app
+COPY package.json package-lock.json ./
 
-FROM  ubuntu:12.04
+FROM base AS dev
+RUN npm ci
+COPY . .
+EXPOSE 5050
+CMD ["npm", "run", "dev"]
 
-RUN apt-get install -y python-software-properties python
-RUN add-apt-repository ppa:chris-lea/node.js
-RUN echo "deb http://us.archive.ubuntu.com/ubuntu/ precise universe" >> /etc/apt/sources.list
-RUN apt-get -y update
-RUN apt-get install -y nodejs supervisor redis-server
+FROM base AS e2e
+RUN npm ci
+RUN npx playwright install --with-deps chromium
+COPY . .
+CMD ["npm", "run", "e2e"]
 
-ADD ./docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-RUN mkdir -p /var/log/supervisor
+FROM dev AS build
+RUN npm run build
 
-ADD . /src/vmux
-RUN cd /src/vmux; npm install
-
+FROM base AS runtime
+ENV NODE_ENV=production
+RUN npm ci --omit=dev
+COPY shared ./shared
+COPY server ./server
+COPY --from=build /app/dist ./dist
 EXPOSE 5000
-EXPOSE 3478
-
-CMD ["supervisord", "-n"]
+USER node
+CMD ["node", "server/main.ts"]

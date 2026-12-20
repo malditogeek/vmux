@@ -1,11 +1,11 @@
-*.swp
-*.swo
 node_modules
+dist
+.env
 .DS_Store
-.bundle
-.rbenv-version
-bin
-db
-
-# Ignore production GA
-client/code/libs/8.ga.js
+e2e/artifacts
+playwright-report
+test-results
+.superpowers
+playground
+docs/superpowers
+.cloudflare

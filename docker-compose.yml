@@ -1,0 +1,29 @@
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "5050:5050"
+    environment:
+      STUN_URLS: ${STUN_URLS:-stun:stun.cloudflare.com:3478}
+      CLOUDFLARE_TURN_KEY_ID: ${CLOUDFLARE_TURN_KEY_ID:-}
+      CLOUDFLARE_TURN_API_TOKEN: ${CLOUDFLARE_TURN_API_TOKEN:-}
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+
+  e2e:
+    profiles: ["e2e"]
+    build:
+      context: .
+      target: e2e
+    working_dir: /app
+    volumes:
+      - .:/app
+      - e2e_node_modules:/app/node_modules
+    command: ["bash", "-c", "npm ci && npm run e2e"]
+
+volumes:
+  node_modules:
+  e2e_node_modules:

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { devices, expect, test } from '@playwright/test'
 import { personNamed, policyViolationsSoFar, screenshot } from './people.ts'
 
 const ROOM_LINK = /\/room\/[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/
@@ -77,4 +77,24 @@ test('a phone can install the app from what the site serves', async ({ request }
     expect(served.status(), icon).toBe(200)
     expect(served.headers()['content-type'], icon).toBe('image/png')
   }
+})
+
+test('a phone is offered to install vmux on the home page, never on a link to a call', async ({ browser }, testInfo) => {
+  const ana = await personNamed(browser, 'ana', testInfo, devices['iPhone 13'])
+  await ana.goto('/')
+  const offer = ana.getByRole('complementary', { name: 'Install vmux' })
+  await expect(offer).toContainText('Tap Share, then Add to Home Screen.')
+  await expect(ana.getByRole('button', { name: 'Start video call' })).toBeVisible()
+  await screenshot(ana, testInfo, 'home-phone-install-offer')
+
+  await ana.goto('/room/k3fp-9xqa-m2tc')
+  await expect(ana.getByRole('button', { name: 'Join' })).toBeVisible()
+  await expect(offer).toHaveCount(0)
+
+  await ana.goto('/')
+  await offer.getByRole('button', { name: 'Close' }).click()
+  await expect(offer).toHaveCount(0)
+  await ana.reload()
+  await expect(ana.getByRole('button', { name: 'Start video call' })).toBeVisible()
+  await expect(offer).toHaveCount(0)
 })

@@ -15,6 +15,8 @@ const DRAWINGS = {
   quality: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4',
   enter: 'M14 4h6v16h-6 M4 12h11 M11 8l4 4-4 4',
   leave: 'M10 4H4v16h6 M9 12h11 M16 8l4 4-4 4',
+  install: 'M12 4v11 M7 10l5 5 5-5 M4 20h16',
+  share: 'M8 9H5v11h14V9h-3 M12 3v12 M8 7l4-4 4 4',
 } as const
 
 export type IconName = keyof typeof DRAWINGS

@@ -600,6 +600,44 @@ main {
   min-height: var(--bar);
 }
 
+.install-offer {
+  position: fixed;
+  inset: auto 0 max(var(--space-3), env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(calc(100% - var(--space-5)), var(--measure));
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  animation: arrive var(--base) var(--ease);
+}
+
+.install-offer-words {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--fg-dim);
+}
+
+.install-offer-words .label {
+  color: var(--fg);
+}
+
+.install-steps .icon {
+  width: 16px;
+  height: 16px;
+  margin: 0 0 -3px var(--space-1);
+}
+
+.install-offer > .icon-button {
+  flex: none;
+  border-color: transparent;
+}
+
 .join-room {
   animation: arrive var(--base) var(--ease);
 }

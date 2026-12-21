@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page, type TestInfo } from '@playwright/test'
+import { expect, type Browser, type BrowserContextOptions, type Page, type TestInfo } from '@playwright/test'
 
 const POLICY_VIOLATION = /Content Security Policy/i
 const policyViolations: string[] = []
@@ -7,8 +7,8 @@ export function policyViolationsSoFar(): string[] {
   return policyViolations.splice(0)
 }
 
-export async function personNamed(browser: Browser, name: string, testInfo: TestInfo): Promise<Page> {
-  const context = await browser.newContext({ permissions: ['camera', 'microphone'] })
+export async function personNamed(browser: Browser, name: string, testInfo: TestInfo, device: BrowserContextOptions = {}): Promise<Page> {
+  const context = await browser.newContext({ ...device, permissions: ['camera', 'microphone'] })
   const page = await context.newPage()
   const consoleLines: string[] = []
   page.on('console', (message) => {

@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { App, type AppEnvironment } from './app.tsx'
 import { browserLiquid } from './backdrop/browserLiquid.ts'
 import { browserRandomBytes } from './identity/identity.ts'
+import { browserInstallOffer } from './install/browserInstallOffer.ts'
 import { browserMicMeter } from './rtc/browserMicMeter.ts'
 import type { CountCameras, GetDisplayMedia } from './rtc/media.ts'
 import { mostEfficientFirst } from './rtc/videoCodecs.ts'
@@ -12,6 +13,7 @@ import { SignalingClient, type SocketLike } from './signaling/signalingClient.ts
 import './tokens.css'
 import './styles.css'
 
+const installOffer = browserInstallOffer()
 const relayOnly = new URLSearchParams(location.search).has('relay')
 const videoCodecs = mostEfficientFirst(RTCRtpReceiver.getCapabilities('video')?.codecs ?? [])
 
@@ -39,6 +41,7 @@ const browser: AppEnvironment = {
   copyText: (text) => navigator.clipboard.writeText(text),
   meter: browserMicMeter,
   startLiquid: browserLiquid,
+  installOffer,
   createSession: (identity, videoQuality, hideAddress) =>
     new Session({
       identity,

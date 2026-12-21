@@ -53,6 +53,7 @@ Security: `docs/security/` (posture and threat models, one file per open finding
 | `client/signaling/` | `SignalingClient` over a socket: `browserSocket.ts` (WebSocket) or `postSocket.ts` (POST). `main.tsx` picks by build |
 | `client/rtc/peerLink.ts` | One WebRTC connection per person, perfect negotiation, data channel |
 | `client/rtc/` | Camera, mic and screen capture (`media.ts`), video quality presets, which video codecs to prefer (`videoCodecs.ts`), mic level, safety code |
+| `client/install/` | Offering to install vmux on a phone: when (`installOffer.ts`, pure) and the browser's install event (`browserInstallOffer.ts`). Shown on the home page only, by `InstallPanel` |
 | `client/backdrop/` | The liquid colour canvas behind the app: `liquid.ts` paints one frame (pure), `browserLiquid.ts` runs it |
 | `client/screens/`, `client/components/` | Preact UI: `Home` (start or join, then how it works), `RoomScreen` (`Lobby`, then `Room`). Icons live in `components/Icon.tsx` |
 | `client/screens/homeMarkup.tsx` | The home screen as HTML, which the build puts in the home page so it reads without a script |

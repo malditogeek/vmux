@@ -29,6 +29,7 @@ describe('content types', () => {
   it.each([
     ['robots.txt', 'text/plain; charset=utf-8'],
     ['sitemap.xml', 'application/xml'],
+    ['manifest.webmanifest', 'application/manifest+json'],
     ['index.html', 'text/html; charset=utf-8'],
     ['unknown.bin', 'application/octet-stream'],
   ])('serves %s as %s', (file, contentType) => {

@@ -63,3 +63,18 @@ test('rooms stay out of search results and an address that is nothing answers 40
   await ana.goto('/nothing-here')
   await expect(ana.getByText('Nothing here.')).toBeVisible()
 })
+
+test('a phone can install the app from what the site serves', async ({ request }) => {
+  expect(await (await request.get('/')).text()).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
+
+  const answer = await request.get('/manifest.webmanifest')
+  expect(answer.status()).toBe(200)
+  expect(answer.headers()['content-type']).toContain('application/manifest+json')
+  const manifest = (await answer.json()) as { icons: { src: string }[] }
+
+  for (const icon of [...manifest.icons.map(({ src }) => src), '/apple-touch-icon.png']) {
+    const served = await request.get(icon)
+    expect(served.status(), icon).toBe(200)
+    expect(served.headers()['content-type'], icon).toBe('image/png')
+  }
+})

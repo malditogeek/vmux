@@ -42,6 +42,7 @@ Security: `docs/security/` (posture and threat models, one file per open finding
 | `server/postEndpoint.ts` | POST transport, HTTP side: origin, size, status codes. Web-standard `Request` and `Response` |
 | `server/newRoom.ts` | `GET /new`: a redirect for browsers, the link as JSON for programs. Pure, used by both hosts |
 | `server/pages.ts` | The three documents the build makes from `index.html`: home (with the home screen in it and what search engines read), room and not found (both kept out of search) |
+| `server/appManifest.ts` | The web app manifest that lets phones install vmux: name, colours, home screen icons (`client/public/icons/`, `apple-touch-icon.png`) and a "New call" shortcut. No service worker: a call needs the network |
 | `server/crawlerFiles.ts` | `robots.txt`, `sitemap.xml` and `llms.txt`, made from the same constants as the code |
 | `shared/site.ts` | The public address, `https://vmux.co`, for everything that must name it |
 | `worker/main.ts` | Cloudflare Worker and its Durable Object: the only code that needs Cloudflare's runtime |

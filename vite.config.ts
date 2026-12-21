@@ -2,8 +2,9 @@ import { runnerImport, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import prefresh from '@prefresh/vite'
+import { appManifest } from './server/appManifest.ts'
 import { crawlerFiles } from './server/crawlerFiles.ts'
-import { HOME_PAGE, homePageFrom, pagesFrom } from './server/pages.ts'
+import { APP_MANIFEST, HOME_PAGE, homePageFrom, pagesFrom } from './server/pages.ts'
 import { vmuxSignaling } from './server/vitePlugin.ts'
 import { assetHeadersFile } from './worker/assetHeaders.ts'
 import { assetRewritesFile } from './worker/assetRewrites.ts'
@@ -39,7 +40,7 @@ const pages: Plugin = {
   async generateBundle(_, bundle) {
     const shell = bundle[HOME_PAGE]
     if (shell?.type !== 'asset') return
-    const files = { ...pagesFrom(String(shell.source), await homeScreen()), ...crawlerFiles() }
+    const files = { ...pagesFrom(String(shell.source), await homeScreen()), ...crawlerFiles(), [APP_MANIFEST]: appManifest() }
     for (const [fileName, source] of Object.entries(files)) {
       if (fileName === HOME_PAGE) shell.source = source
       else this.emitFile({ type: 'asset', fileName, source })

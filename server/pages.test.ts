@@ -61,6 +61,14 @@ describe('the documents the site is made of', () => {
     for (const page of [home, room, notFound]) expect(page).toMatch(/<title>vmux \| [^<]+<\/title>/)
   })
 
+  it('lets a phone install the app from any page', () => {
+    for (const page of [home, room, notFound]) {
+      expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
+      expect(page).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />')
+      expect(page).toContain('<meta name="apple-mobile-web-app-title" content="vmux" />')
+    }
+  })
+
   it.each([['<html><body><div id="app"></div></body></html>'], ['<html><head></head><body></body></html>']])('refuses a shell it cannot fill: %s', (shell) => {
     expect(() => pagesFrom(shell, HOME)).toThrow()
   })

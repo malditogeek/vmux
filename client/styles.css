@@ -32,6 +32,19 @@ body {
   padding-top: env(safe-area-inset-top);
 }
 
+@media (display-mode: standalone) {
+  body {
+    min-height: 0;
+  }
+
+  #app {
+    position: fixed;
+    inset: 0;
+    height: auto;
+    overflow-y: auto;
+  }
+}
+
 .liquid {
   position: fixed;
   inset: 0 0 auto;

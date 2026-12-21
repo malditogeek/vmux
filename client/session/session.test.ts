@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Identity } from '../identity/identity.ts'
 import { videoConstraints, type VideoQuality } from '../rtc/videoQuality.ts'
-import type { GetDisplayMedia } from '../rtc/media.ts'
+import type { CameraFacing, GetDisplayMedia } from '../rtc/media.ts'
 import { fakeDisplay, pendingDisplay, stopFromTheBrowser, type FakeDisplay } from '../testing/fakeDisplay.ts'
-import { FakeMediaStream, FakeRtcNetwork, asMediaStream } from '../testing/fakeRtc.ts'
+import { FakeMediaStream, FakeRtcNetwork, asMediaStream, facingAskedFor, fakeCameraStream } from '../testing/fakeRtc.ts'
 import { FakeSignalingHub } from '../testing/fakeSignalingHub.ts'
 import { Session } from './session.ts'
 import type { Person, SafetyCheck } from './person.ts'
@@ -16,21 +16,46 @@ type Camera = {
   streams: FakeMediaStream[]
   requests: MediaStreamConstraints[]
   blocked: boolean
+  facing: CameraFacing | null
+  count: number
+  refuses: CameraFacing | null
+  busy: CameraFacing | null
+  liveCamerasWhenAsked: number[]
+  holdsNextRequest: boolean
+  releaseRequest: () => void
   getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>
+  countCameras: () => Promise<number>
 }
+
+const liveCameras = (streams: FakeMediaStream[]) => streams.flatMap((stream) => stream.getVideoTracks()).filter((track) => !track.stopped).length
 
 function camera(): Camera {
   const device: Camera = {
     streams: [],
     requests: [],
     blocked: false,
+    facing: 'user',
+    count: 2,
+    refuses: null,
+    busy: null,
+    liveCamerasWhenAsked: [],
+    holdsNextRequest: false,
+    releaseRequest: () => {},
     getUserMedia: async (constraints) => {
       device.requests.push(constraints)
+      device.liveCamerasWhenAsked.push(liveCameras(device.streams))
+      if (device.holdsNextRequest) {
+        device.holdsNextRequest = false
+        await new Promise<void>((release) => (device.releaseRequest = release))
+      }
       if (device.blocked) throw new DOMException('Permission denied', 'NotAllowedError')
-      const stream = new FakeMediaStream(`cam-${device.streams.length}`, ['audio', 'video'])
+      if (device.refuses && facingAskedFor(constraints) === device.refuses) throw new DOMException('No such camera', 'OverconstrainedError')
+      if (device.busy && facingAskedFor(constraints) === device.busy) throw new DOMException('Camera in use', 'NotReadableError')
+      const stream = fakeCameraStream(`cam-${device.streams.length}`, constraints, device.facing ?? undefined)
       device.streams.push(stream)
       return asMediaStream(stream)
     },
+    countCameras: async () => device.count,
   }
   return device
 }
@@ -66,7 +91,7 @@ describe('session', () => {
     identity: Identity,
     videoQuality?: VideoQuality,
     getUserMedia?: () => Promise<MediaStream>,
-    addressChoice: { relayOnly?: boolean; hideAddress?: boolean } = {},
+    choices: { relayOnly?: boolean; hideAddress?: boolean; countsCameras?: boolean } = {},
   ) => {
     const device = camera()
     cameras.set(identity.secret, device)
@@ -79,8 +104,9 @@ describe('session', () => {
       createConnection: network.createConnection,
       getUserMedia: getUserMedia ?? device.getUserMedia,
       getDisplayMedia: getDisplayMedia === 'notInThisBrowser' ? undefined : getDisplayMedia,
-      relayOnly: addressChoice.relayOnly ?? false,
-      hideAddress: addressChoice.hideAddress,
+      relayOnly: choices.relayOnly ?? false,
+      hideAddress: choices.hideAddress,
+      countCameras: choices.countsCameras === false ? undefined : () => device.countCameras(),
       videoQuality,
       schedule: hub.scheduler.schedule,
       now: () => clockMs,
@@ -463,6 +489,197 @@ describe('session', () => {
     anaSession.broadcastChat('hi')
     await vi.waitFor(() => expect(bobSession.roomChat.value).toEqual([{ mine: false, author: 'Ana Lopez', text: 'hi' }]))
     expect(anaSession.roomChat.value).toEqual([{ mine: true, author: 'Ana Lopez', text: 'hi' }])
+  })
+
+  describe('switching camera', () => {
+    const anasCamera = () => cameras.get(ana.secret) as Camera
+
+    const startCamera = async (session: Session, device: Partial<Pick<Camera, 'facing' | 'count'>> = {}) => {
+      Object.assign(anasCamera(), device)
+      await session.startMedia()
+    }
+
+    it('knows which way the camera faces once it is on', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      expect(anaSession.cameraFacing.value).toBe('user')
+    })
+
+    it('can switch on a device with a facing camera and another one', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      expect(anaSession.canSwitchCamera.value).toBe(true)
+    })
+
+    it('cannot switch when the only camera there is', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession, { count: 1 })
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
+
+    it('cannot switch a camera that does not say which way it faces, like a laptop', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession, { facing: null })
+      expect(anaSession.cameraFacing.value).toBeNull()
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
+
+    it('cannot switch without a way to count cameras', async () => {
+      const anaSession = start(ana, undefined, undefined, { countsCameras: false })
+      await vi.waitFor(() => expect(anaSession.status.value).toBe('online'))
+      await startCamera(anaSession)
+      expect(anaSession.cameraFacing.value).toBe('user')
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
+
+    const askedForFacing = (quality: VideoQuality, facing: CameraFacing) => ({ audio: false, video: { ...videoConstraints(quality), facingMode: { exact: facing } } })
+    const videoTrackOf = (stream: MediaStream | null | undefined) => (stream as FakeMediaStream | null | undefined)?.getVideoTracks()[0]
+    const audioTrackOf = (stream: MediaStream | null | undefined) => (stream as FakeMediaStream | null | undefined)?.getAudioTracks()[0]
+    const sendingVideoIds = () => sendingTracks().flatMap((sender) => (sender.track?.kind === 'video' ? [sender.track.id] : []))
+
+    it('opens the camera on the other side at the quality in use', async () => {
+      const anaSession = await startOnline(ana, 'standard')
+      await startCamera(anaSession)
+      await anaSession.switchCamera()
+      expect(anasCamera().requests.at(-1)).toEqual(askedForFacing('standard', 'environment'))
+      expect(anaSession.cameraFacing.value).toBe('environment')
+      expect(videoTrackOf(anaSession.localStream.value)?.id).toBe(videoTrackOf(asMediaStream(anasCamera().streams[1]!))?.id)
+    })
+
+    it('stops the camera it switches away from before opening the other', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      await anaSession.switchCamera()
+      expect(videoTrackOf(asMediaStream(anasCamera().streams[0]!))?.stopped).toBe(true)
+      expect(anasCamera().liveCamerasWhenAsked.at(-1)).toBe(0)
+    })
+
+    it('keeps the same microphone', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      const microphone = audioTrackOf(anaSession.localStream.value)
+      await anaSession.switchCamera()
+      expect(audioTrackOf(anaSession.localStream.value)).toBe(microphone)
+      expect(microphone?.stopped).toBe(false)
+    })
+
+    it('shows the other camera to everyone already in the call', async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      await startCamera(anaSession)
+      await vi.waitFor(() => expect(sendingVideoIds()).toHaveLength(1))
+      await anaSession.switchCamera()
+      await vi.waitFor(() => expect(sendingVideoIds()).toEqual([videoTrackOf(anaSession.localStream.value)?.id]))
+    })
+
+    it('gives people who arrive after a switch the camera now in use', async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      await startCamera(anaSession)
+      await anaSession.switchCamera()
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      await vi.waitFor(() => expect(sendingVideoIds()).toEqual([videoTrackOf(anaSession.localStream.value)?.id]))
+    })
+
+    it('keeps the camera off when it was off', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anaSession.toggleCamera()
+      await anaSession.switchCamera()
+      expect(anaSession.cameraOn.value).toBe(false)
+      expect(videoTrackOf(anaSession.localStream.value)?.enabled).toBe(false)
+    })
+
+    it('switches back to the front', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      await anaSession.switchCamera()
+      await anaSession.switchCamera()
+      expect(anasCamera().requests.at(-1)).toEqual(askedForFacing('high', 'user'))
+      expect(anaSession.cameraFacing.value).toBe('user')
+    })
+
+    it('reopens the camera it had when the other one will not open', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().refuses = 'environment'
+      await anaSession.switchCamera()
+      expect(anasCamera().requests.at(-1)).toEqual(askedForFacing('high', 'user'))
+      expect(anaSession.cameraFacing.value).toBe('user')
+      expect(videoTrackOf(anaSession.localStream.value)?.stopped).toBe(false)
+    })
+
+    it('stops offering the switch when there is no camera on the other side, like a laptop with a second camera', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().refuses = 'environment'
+      await anaSession.switchCamera()
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
+
+    it('keeps offering the switch when the other camera is only busy', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().busy = 'environment'
+      await anaSession.switchCamera()
+      expect(anaSession.cameraFacing.value).toBe('user')
+      expect(anaSession.canSwitchCamera.value).toBe(true)
+    })
+
+    it('turns the camera off for everyone when neither camera will open', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().blocked = true
+      await anaSession.switchCamera()
+      expect(anaSession.cameraOn.value).toBe(false)
+      expect(anaSession.showing.value.camera).toBe(false)
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
+
+    it('ignores a switch while one is already under way', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().holdsNextRequest = true
+      const first = anaSession.switchCamera()
+      const second = anaSession.switchCamera()
+      anasCamera().releaseRequest()
+      await Promise.all([first, second])
+      expect(anasCamera().requests).toHaveLength(2)
+    })
+
+    it('stops the other camera when media is no longer wanted by the time it opens', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      anasCamera().holdsNextRequest = true
+      const switching = anaSession.switchCamera()
+      anaSession.leave()
+      anasCamera().releaseRequest()
+      await switching
+      expect(anaSession.localStream.value).toBeNull()
+      expect(liveCameras(anasCamera().streams)).toBe(0)
+    })
+
+    it('does nothing when it cannot switch', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession, { count: 1 })
+      await anaSession.switchCamera()
+      expect(anasCamera().requests).toHaveLength(1)
+      expect(videoTrackOf(anaSession.localStream.value)?.stopped).toBe(false)
+    })
+
+    it('forgets the camera when leaving', async () => {
+      const anaSession = await startOnline(ana)
+      await startCamera(anaSession)
+      await vi.waitFor(() => expect(anaSession.canSwitchCamera.value).toBe(true))
+      anaSession.leave()
+      expect(anaSession.cameraFacing.value).toBeNull()
+      expect(anaSession.canSwitchCamera.value).toBe(false)
+    })
   })
 
   it('mutes and unmutes the microphone and camera', async () => {

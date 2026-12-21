@@ -3,6 +3,7 @@ const DRAWINGS = {
   micOff: 'M9 3h6v9H9z M6 10v5h12v-5 M12 15v5 M8 20h8 M3 3l18 18',
   camera: 'M3 7h12v10H3z M15 10l6-3v10l-6-3',
   cameraOff: 'M3 7h12v10H3z M15 10l6-3v10l-6-3 M3 3l18 18',
+  switchCamera: 'M3 7h4l2-2h6l2 2h4v12H3z M8.5 12a3.5 3.5 0 0 1 6-2.5 M15.5 13a3.5 3.5 0 0 1-6 2.5 M15 7.5v2.5h-2.5 M9 18.5V16h2.5',
   chat: 'M4 5h16v11H10l-4 4v-4H4z',
   send: 'M4 12h15 M13 6l6 6-6 6',
   copy: 'M9 9h11v11H9z M5 15H4V4h11v1',

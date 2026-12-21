@@ -900,6 +900,30 @@ video {
   outline-offset: calc(var(--space-1) * -1);
 }
 
+.tile-corner {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 3;
+}
+
+.tile[data-place='corner'] .tile-corner {
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
+.tile-corner .icon-button {
+  background: var(--panel);
+}
+
+.tile-corner [data-tip]::after {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+  left: auto;
+  right: 0;
+  translate: none;
+}
+
 .camera-off,
 .tile-trouble {
   position: absolute;

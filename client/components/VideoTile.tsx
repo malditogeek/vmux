@@ -17,10 +17,11 @@ type VideoTileProps = {
   place?: TilePlace | undefined
   enlarge?: Enlarge | undefined
   nameTag?: ComponentChildren
+  corner?: ComponentChildren
   children?: ComponentChildren
 }
 
-export function VideoTile({ name, stream, muted = false, cameraOff = false, trouble, showsScreen = false, mirrored = false, videoLabel, place, enlarge, nameTag, children }: VideoTileProps) {
+export function VideoTile({ name, stream, muted = false, cameraOff = false, trouble, showsScreen = false, mirrored = false, videoLabel, place, enlarge, nameTag, corner, children }: VideoTileProps) {
   return (
     <section
       class="tile ticked"
@@ -43,6 +44,7 @@ export function VideoTile({ name, stream, muted = false, cameraOff = false, trou
         </p>
       )}
       {enlarge && <button type="button" class="tile-enlarge" aria-label="Enlarge" aria-pressed={enlarge.on} onClick={enlarge.toggle} />}
+      {corner && <div class="tile-corner">{corner}</div>}
       <footer>
         <span class="name">{nameTag ?? <SlidingText text={name} />}</span>
         {children}

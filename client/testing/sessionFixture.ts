@@ -1,7 +1,8 @@
 import type { Identity } from '../identity/identity.ts'
+import type { CameraFacing } from '../rtc/media.ts'
 import { Session } from '../session/session.ts'
 import { fakeDisplay, type FakeDisplay } from './fakeDisplay.ts'
-import { asMediaStream, FakeMediaStream, FakeRtcNetwork } from './fakeRtc.ts'
+import { asMediaStream, fakeCameraStream, FakeRtcNetwork } from './fakeRtc.ts'
 import { FakeSignalingHub } from './fakeSignalingHub.ts'
 
 export const ana: Identity = { secret: 'a', name: 'Ana Lopez' }
@@ -12,6 +13,7 @@ export type Fixture = {
   hub: FakeSignalingHub
   network: FakeRtcNetwork
   cameraBlocked: { value: boolean }
+  cameras: { count: number; facing: CameraFacing | null }
   display: FakeDisplay
   capturesScreens: { value: boolean }
   sessionFor(identity: Identity): Session
@@ -21,6 +23,7 @@ export function createFixture(): Fixture {
   const hub = new FakeSignalingHub()
   const network = new FakeRtcNetwork()
   const cameraBlocked = { value: false }
+  const cameras: Fixture['cameras'] = { count: 1, facing: 'user' }
   const display = fakeDisplay()
   const capturesScreens = { value: true }
   let streams = 0
@@ -28,6 +31,7 @@ export function createFixture(): Fixture {
     hub,
     network,
     cameraBlocked,
+    cameras,
     display,
     capturesScreens,
     sessionFor: (identity) =>
@@ -35,11 +39,12 @@ export function createFixture(): Fixture {
         identity,
         signaling: hub.join(identity),
         createConnection: network.createConnection,
-        getUserMedia: async () => {
+        getUserMedia: async (constraints) => {
           if (cameraBlocked.value) throw new DOMException('Permission denied', 'NotAllowedError')
           streams += 1
-          return asMediaStream(new FakeMediaStream(`cam-${streams}`, ['audio', 'video']))
+          return asMediaStream(fakeCameraStream(`cam-${streams}`, constraints, cameras.facing ?? undefined))
         },
+        countCameras: async () => cameras.count,
         getDisplayMedia: capturesScreens.value ? display.getDisplayMedia : undefined,
         relayOnly: false,
         schedule: hub.scheduler.schedule,

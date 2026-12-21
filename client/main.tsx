@@ -3,7 +3,7 @@ import { App, type AppEnvironment } from './app.tsx'
 import { browserLiquid } from './backdrop/browserLiquid.ts'
 import { browserRandomBytes } from './identity/identity.ts'
 import { browserMicMeter } from './rtc/browserMicMeter.ts'
-import type { GetDisplayMedia } from './rtc/media.ts'
+import type { CountCameras, GetDisplayMedia } from './rtc/media.ts'
 import { mostEfficientFirst } from './rtc/videoCodecs.ts'
 import { Session } from './session/session.ts'
 import { openBrowserSocket, signalingUrl } from './signaling/browserSocket.ts'
@@ -19,6 +19,9 @@ function screenCaptureOfThisBrowser(): GetDisplayMedia | undefined {
   if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return undefined
   return (options) => navigator.mediaDevices.getDisplayMedia(options)
 }
+
+const countCamerasOfThisDevice: CountCameras = async () =>
+  (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'videoinput').length
 
 function postSocketsThatSayGoodbyeWithThePage(): () => SocketLike {
   let latest: SocketLike | null = null
@@ -45,6 +48,7 @@ const browser: AppEnvironment = {
       createConnection: (config) => new RTCPeerConnection(config),
       getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
       getDisplayMedia: screenCaptureOfThisBrowser(),
+      countCameras: countCamerasOfThisDevice,
       videoCodecs,
       relayOnly,
       schedule: (task, delayMs) => setTimeout(task, delayMs),

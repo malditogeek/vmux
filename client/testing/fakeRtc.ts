@@ -7,9 +7,11 @@ type FakeTrack = {
   constraints: MediaTrackConstraints | null
   refusesConstraints: boolean
   contentHint: string
+  facingMode: string | undefined
   onended: (() => void) | null
   stop(): void
   applyConstraints(constraints: MediaTrackConstraints): Promise<void>
+  getSettings(): MediaTrackSettings
 }
 type FakeSender = { track: FakeTrack | null; streamId: string; replaceTrack(track: FakeTrack | null): Promise<void> }
 type FakeTransceiver = { sender: FakeSender; codecPreferences: RTCRtpCodec[] | null; setCodecPreferences(codecs: RTCRtpCodec[]): void }
@@ -24,10 +26,10 @@ export class FakeMediaStream extends EnvironmentMediaStream {
   readonly id: string
   private readonly tracks: FakeTrack[] = []
 
-  constructor(id: string, kinds: Array<'audio' | 'video'> = []) {
+  constructor(id: string, kinds: Array<'audio' | 'video'> = [], facingMode?: string) {
     super()
     this.id = id
-    kinds.forEach((kind, index) => this.tracks.push(fakeTrack(`${id}-${kind}-${index}`, kind)))
+    kinds.forEach((kind, index) => this.tracks.push(fakeTrack(`${id}-${kind}-${index}`, kind, kind === 'video' ? facingMode : undefined)))
   }
 
   getTracks(): FakeTrack[] {
@@ -47,7 +49,7 @@ export class FakeMediaStream extends EnvironmentMediaStream {
   }
 }
 
-export function fakeTrack(id: string, kind: 'audio' | 'video'): FakeTrack {
+export function fakeTrack(id: string, kind: 'audio' | 'video', facingMode?: string): FakeTrack {
   return {
     id,
     kind,
@@ -56,6 +58,7 @@ export function fakeTrack(id: string, kind: 'audio' | 'video'): FakeTrack {
     constraints: null,
     refusesConstraints: false,
     contentHint: '',
+    facingMode,
     onended: null,
     stop() {
       this.stopped = true
@@ -63,6 +66,9 @@ export function fakeTrack(id: string, kind: 'audio' | 'video'): FakeTrack {
     async applyConstraints(constraints) {
       if (this.refusesConstraints) throw new DOMException('Cannot satisfy constraints', 'OverconstrainedError')
       this.constraints = constraints
+    },
+    getSettings() {
+      return this.facingMode === undefined ? {} : { facingMode: this.facingMode }
     },
   }
 }
@@ -363,6 +369,17 @@ export class FakeRtcNetwork {
 
 function isRelay(server: RTCIceServer): boolean {
   return [server.urls].flat().some((url) => /^turns?:/i.test(url))
+}
+
+export function facingAskedFor(constraints: MediaStreamConstraints): string | undefined {
+  if (typeof constraints.video !== 'object') return undefined
+  const facingMode = constraints.video.facingMode
+  return typeof facingMode === 'object' && !Array.isArray(facingMode) ? (facingMode.exact as string | undefined) : undefined
+}
+
+export function fakeCameraStream(id: string, constraints: MediaStreamConstraints, facingWhenNotAsked: string | undefined): FakeMediaStream {
+  const kinds = [...(constraints.audio ? (['audio'] as const) : []), ...(constraints.video ? (['video'] as const) : [])]
+  return new FakeMediaStream(id, kinds, facingAskedFor(constraints) ?? facingWhenNotAsked)
 }
 
 export function asMediaStream(stream: FakeMediaStream): MediaStream {

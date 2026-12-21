@@ -33,8 +33,8 @@ vmux looks like a terminal from a few years ahead, floating on liquid colour: a 
 Start  ──►   makes a room ID ──► room, camera and mic on
 Join   ──►   type the ID or paste the link ──► lobby
 /room/<id>   opened from a link ──► lobby
-lobby        your video · mic level · mic, camera · quality · hide my IP address · [ Join ]
-room         tiles · on your tile: your name
+lobby        your video (switch camera on phones) · mic level · mic, camera · quality · hide my IP address · [ Join ]
+room         tiles · on your tile: your name · switch camera on phones
              bottom bar: logo (about) · chat ID · copy link ······ mic · camera · share screen · quality · chat · leave
 ```
 
@@ -44,6 +44,7 @@ room         tiles · on your tile: your name
 - **Whoever starts goes straight in**, camera and mic on. Whoever joins sees themselves in the lobby first.
 - **Chat and video quality are one tap away**, and chat shows how many lines are waiting.
 - **A shared screen gets a tile of its own, next to its owner's camera.** One button in the bottom bar, dim until you share; the browser asks which screen, window or tab. The tile is named after its owner, "Ana (screen)", shows the screen whole, never cropped, and stays until you stop, from the button or from the browser's own bar. You see your own screen tile too. The button is absent where the browser cannot capture a screen (phones).
+- **Your tile switches camera on phones.** A switch-camera button sits at the top right of your own tile, in the lobby and in the room, only where the camera says which way it faces and there is another one, so laptops never show it. Tapping it swaps front and back without dropping the call; your preview is mirrored for the front camera only.
 - **A tile says when its camera is off**, yours and everybody else's: a struck camera and the words, in place of a black picture.
 - **A tile says when its person cannot be reached**: "Can't reach Ana" in place of a frozen picture, when the connection to them fails. The tile stays until they leave or the connection comes back, and their screen tile goes.
 - **Hiding your IP address is a switch**, in the lobby and under the video quality in the room. It only shows when there is a relay to hide behind. If you chose it and there is no relay, nobody connects: a note says so, in the lobby and on the tiles, with the switch to turn it off.

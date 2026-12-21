@@ -4,7 +4,21 @@ import type { RoomMessage, Showing } from '../../shared/peerMessages.ts'
 import type { PersonId } from '../../shared/personId.ts'
 import { readPersonName } from '../../shared/personName.ts'
 import type { Identity } from '../identity/identity.ts'
-import { applyVideoQuality, requestMedia, requestScreen, stopMedia, type GetDisplayMedia, type GetUserMedia } from '../rtc/media.ts'
+import {
+  applyVideoQuality,
+  facingOf,
+  isNoCameraFacing,
+  oppositeFacing,
+  requestCameraFacing,
+  requestMedia,
+  requestScreen,
+  stopMedia,
+  type CameraFacing,
+  type CountCameras,
+  type GetDisplayMedia,
+  type GetUserMedia,
+  type OpenedCamera,
+} from '../rtc/media.ts'
 import { PeerLink, type RtcFactory } from '../rtc/peerLink.ts'
 import { DEFAULT_VIDEO_QUALITY, type VideoQuality } from '../rtc/videoQuality.ts'
 import type { SignalingClient } from '../signaling/signalingClient.ts'
@@ -19,6 +33,7 @@ export type SessionOptions = {
   createConnection: RtcFactory
   getUserMedia: GetUserMedia
   getDisplayMedia?: GetDisplayMedia | undefined
+  countCameras?: CountCameras | undefined
   videoCodecs?: RTCRtpCodec[] | undefined
   relayOnly: boolean
   hideAddress?: boolean | undefined
@@ -46,6 +61,8 @@ export class Session {
   readonly status = signal<SessionStatus>('connecting')
   readonly micOn = signal(true)
   readonly cameraOn = signal(true)
+  readonly cameraFacing = signal<CameraFacing | null>(null)
+  readonly canSwitchCamera = signal(false)
   readonly showing = computed<Showing>(() => ({
     camera: this.localStream.value !== null && this.cameraOn.value,
     screen: this.screen.value?.id ?? null,
@@ -58,6 +75,7 @@ export class Session {
   private readonly options: SessionOptions
   private mediaWanted = false
   private mediaOnItsWay: Promise<MediaStream | null> | null = null
+  private switchingCamera = false
   private screenWanted = false
   private pickingScreen = false
   private readonly stopTellingWhatIShow: () => void
@@ -100,6 +118,22 @@ export class Session {
       return
     }
     this.links.forEach((link) => link.setLocalMedia(stream))
+  }
+
+  async switchCamera(): Promise<void> {
+    const stream = this.localStream.value
+    const facing = this.cameraFacing.value
+    if (!stream || !facing || !this.canSwitchCamera.value || this.switchingCamera) return
+    this.switchingCamera = true
+    try {
+      stream.getVideoTracks().forEach((track) => track.stop())
+      const camera = (await this.openCamera(oppositeFacing(facing))) ?? (await this.openCamera(facing))
+      if (camera && this.localStream.value !== stream) return stopMedia(camera.stream)
+      if (camera) this.useCamera(camera, stream)
+      else this.loseCamera()
+    } finally {
+      this.switchingCamera = false
+    }
   }
 
   async shareScreen(): Promise<void> {
@@ -290,6 +324,7 @@ export class Session {
       this.localStream.value = stream
       this.micOn.value = true
       this.cameraOn.value = true
+      await this.learnCamera(stream)
       return stream
     } catch {
       return null
@@ -302,9 +337,46 @@ export class Session {
     this.stopSharingScreen()
   }
 
+  private async openCamera(facing: CameraFacing): Promise<OpenedCamera | null> {
+    try {
+      return { stream: await requestCameraFacing(this.options.getUserMedia, this.videoQuality.value, facing), facing }
+    } catch (error) {
+      if (isNoCameraFacing(error)) this.canSwitchCamera.value = false
+      return null
+    }
+  }
+
+  private useCamera(camera: OpenedCamera, keepingMicrophoneOf: MediaStream): void {
+    keepingMicrophoneOf.getAudioTracks().forEach((track) => camera.stream.addTrack(track))
+    camera.stream.getVideoTracks().forEach((track) => (track.enabled = this.cameraOn.value))
+    this.localStream.value = camera.stream
+    this.cameraFacing.value = camera.facing
+    this.links.forEach((link) => link.setLocalMedia(camera.stream))
+  }
+
+  private loseCamera(): void {
+    this.cameraOn.value = false
+    this.canSwitchCamera.value = false
+  }
+
+  private async learnCamera(stream: MediaStream): Promise<void> {
+    this.cameraFacing.value = facingOf(stream)
+    this.canSwitchCamera.value = this.cameraFacing.value !== null && (await this.anotherCameraIsThere())
+  }
+
+  private async anotherCameraIsThere(): Promise<boolean> {
+    try {
+      return ((await this.options.countCameras?.()) ?? 0) > 1
+    } catch {
+      return false
+    }
+  }
+
   private releaseMedia(): void {
     stopMedia(this.localStream.value)
     this.localStream.value = null
+    this.cameraFacing.value = null
+    this.canSwitchCamera.value = false
   }
 
   private recoverFromFullRoom(): void {

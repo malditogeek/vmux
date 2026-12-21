@@ -40,6 +40,7 @@ describe('video codecs', () => {
       'video/AV1',
       'video/VP8',
     ])
+    expect(names(videoCodecsFor(browserOrder, 'standard'))[0]).toBe('video/H264')
     expect(names(videoCodecsFor(browserOrder, 'stills'))[0]).toBe('video/H264')
   })
 

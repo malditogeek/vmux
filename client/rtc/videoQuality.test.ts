@@ -29,13 +29,16 @@ describe('video quality', () => {
     expect(loadVideoQuality(storage)).toBe('high')
   })
 
-  it('holds everyone at low from four people, and at stills from seven', () => {
-    expect([1, 3, 4, 6, 7, 12].map(holdFor)).toEqual(['none', 'none', 'low', 'low', 'stills', 'stills'])
+  it('holds everyone at standard from four people, at low from six and at stills from nine', () => {
+    expect([1, 3, 4, 5, 6, 8, 9, 12].map(holdFor)).toEqual(['none', 'none', 'standard', 'standard', 'low', 'low', 'stills', 'stills'])
   })
 
   it.each<[VideoQuality, ReturnType<typeof holdFor>, VideoQuality]>([
     ['high', 'none', 'high'],
     ['stills', 'none', 'stills'],
+    ['high', 'standard', 'standard'],
+    ['standard', 'standard', 'standard'],
+    ['low', 'standard', 'low'],
     ['high', 'low', 'low'],
     ['stills', 'low', 'stills'],
     ['high', 'stills', 'stills'],
@@ -44,9 +47,10 @@ describe('video quality', () => {
     expect(qualityInUse(chosen, hold)).toBe(used)
   })
 
-  it('still lets you pick stills when held at low, and nothing when held at stills', () => {
+  it('lets you pick anything lighter than the hold, and nothing when held at stills', () => {
     const pickable = (hold: ReturnType<typeof holdFor>) => (['stills', 'low', 'standard', 'high'] as const).filter((choice) => canPickUnder(choice, hold))
     expect(pickable('none')).toEqual(['stills', 'low', 'standard', 'high'])
+    expect(pickable('standard')).toEqual(['stills', 'low', 'standard'])
     expect(pickable('low')).toEqual(['stills', 'low'])
     expect(pickable('stills')).toEqual([])
   })

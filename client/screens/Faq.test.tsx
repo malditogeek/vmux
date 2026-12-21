@@ -47,7 +47,7 @@ describe('questions and answers', () => {
     ['Is it an alternative to Google Meet, Zoom or Jitsi?', 'For small calls, yes.', /no host, up to 12 people/],
     ['Can a script or an AI agent start a call?', 'Yes.', /curl https:\/\/vmux\.co\/new/],
     ['How many people fit in a call?', 'Up to 12.', /Every browser sends its own copy/],
-    ['What are the qualities?', 'High, Standard, Low or Stills.', /High 1080p.*Stills: one photo every 3 seconds.*from 4 people.*from 7 at Stills.*your choice comes back/],
+    ['What are the qualities?', 'High, Standard, Low or Stills.', /High 1080p.*Stills: one photo every 3 seconds.*from 4 people video is held at Standard, from 6 at Low, from 9 at Stills.*your choice comes back/],
   ])('answers %j with %j next to it and the rest folded away', (question, short, rest) => {
     renderFaq()
     const fold = foldOf(question)

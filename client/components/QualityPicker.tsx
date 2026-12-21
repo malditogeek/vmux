@@ -1,10 +1,11 @@
 import { STILL_EVERY_SECONDS } from '../../shared/still.ts'
-import { canPickUnder, LOW_CROWD_SIZE, STILLS_CROWD_SIZE, VIDEO_QUALITIES, VIDEO_SIZES, type QualityHold, type VideoQuality } from '../rtc/videoQuality.ts'
+import { canPickUnder, LOW_CROWD_SIZE, STANDARD_CROWD_SIZE, STILLS_CROWD_SIZE, VIDEO_QUALITIES, VIDEO_SIZES, type QualityHold, type VideoQuality } from '../rtc/videoQuality.ts'
 
 const NAMES: Record<VideoQuality, string> = { stills: 'Stills', low: 'Low', standard: 'Standard', high: 'High' }
 const STILLS_DETAIL = { shown: `every ${STILL_EVERY_SECONDS}s`, spoken: `one photo every ${STILL_EVERY_SECONDS} seconds` }
 const WHY_HELD: Record<QualityHold, string | null> = {
   none: null,
+  standard: `Standard while ${STANDARD_CROWD_SIZE} or more are here.`,
   low: `Low while ${LOW_CROWD_SIZE} or more are here.`,
   stills: `Stills while ${STILLS_CROWD_SIZE} or more are here.`,
 }

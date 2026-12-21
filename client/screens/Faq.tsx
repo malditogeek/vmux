@@ -5,7 +5,7 @@ import { PEER_TO_PEER_ANSWER, ROOM_SIZE_ANSWERS, SAFETY_CODE_ANSWER, SITE } from
 import { STILL_EVERY_SECONDS } from '../../shared/still.ts'
 import { Icon } from '../components/Icon.tsx'
 import { Logo } from '../components/Logo.tsx'
-import { LOW_CROWD_SIZE, STILLS_CROWD_SIZE, VIDEO_SIZES } from '../rtc/videoQuality.ts'
+import { LOW_CROWD_SIZE, STANDARD_CROWD_SIZE, STILLS_CROWD_SIZE, VIDEO_SIZES } from '../rtc/videoQuality.ts'
 
 const STEPS = 'how-it-works'
 
@@ -66,8 +66,8 @@ export function Faq({ onStart }: { onStart: () => void }) {
           </Question>
           <Question asked="What are the qualities?" short="High, Standard, Low or Stills.">
             High {VIDEO_SIZES.high.height}p, Standard {VIDEO_SIZES.standard.height}p, Low {VIDEO_SIZES.low.height}p, and Stills: one photo every{' '}
-            {STILL_EVERY_SECONDS} seconds with live sound. Calls start at High; from {LOW_CROWD_SIZE} people video is held at Low, from{' '}
-            {STILLS_CROWD_SIZE} at Stills, and your choice comes back when people leave.
+            {STILL_EVERY_SECONDS} seconds with live sound. Calls start at High; from {STANDARD_CROWD_SIZE} people video is held at Standard, from{' '}
+            {LOW_CROWD_SIZE} at Low, from {STILLS_CROWD_SIZE} at Stills, and your choice comes back when people leave.
           </Question>
         </div>
         <button type="button" class="primary" onClick={onStart}>

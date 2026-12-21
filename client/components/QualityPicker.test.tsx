@@ -32,18 +32,24 @@ describe('quality picker', () => {
     expect(pickable()).toHaveLength(4)
   })
 
+  it('holds video at standard in a small crowd and says why, but lets you go lower', () => {
+    render(<QualityPicker quality="standard" hold="standard" onPick={() => {}} />)
+    expect(pickable()).toEqual(['Stills, one photo every 3 seconds', 'Low, 360p', 'Standard, 720p'])
+    expect(screen.getByText('Standard while 4 or more are here.')).toBeTruthy()
+  })
+
   it('holds video at low in a crowd and says why, but still lets you go down to stills', () => {
     const onPick = vi.fn()
     render(<QualityPicker quality="low" hold="low" onPick={onPick} />)
     fireEvent.click(screen.getByRole('radio', { name: 'High, 1080p' }))
     expect(onPick).not.toHaveBeenCalled()
     expect(pickable()).toEqual(['Stills, one photo every 3 seconds', 'Low, 360p'])
-    expect(screen.getByText('Low while 4 or more are here.')).toBeTruthy()
+    expect(screen.getByText('Low while 6 or more are here.')).toBeTruthy()
   })
 
   it('holds everyone at stills in a big room and says why', () => {
     render(<QualityPicker quality="stills" hold="stills" onPick={() => {}} />)
     expect(pickable()).toEqual([])
-    expect(screen.getByText('Stills while 7 or more are here.')).toBeTruthy()
+    expect(screen.getByText('Stills while 9 or more are here.')).toBeTruthy()
   })
 })

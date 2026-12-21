@@ -769,12 +769,17 @@ describe('session', () => {
       expect(anasVideoTrack()?.constraints).toBeNull()
     })
 
-    it('sends low video once a fourth person is in the room', async () => {
+    it('sends standard video once a fourth person is in the room, and low video once a sixth is', async () => {
       const anaSession = await startOnline(ana)
       await anaSession.startMedia()
       await arriveAtAnas(anaSession, [bob, cleo, dan])
+      expect(anaSession.qualityHold.value).toBe('standard')
+      expect(anaSession.videoQualityInUse.value).toBe('standard')
+      await vi.waitFor(() => expect(anasVideoTrack()?.constraints).toEqual(videoConstraints('standard')))
+      await arriveAtAnas(anaSession, [{ secret: 'e', name: 'E' }])
+      expect(anaSession.qualityHold.value).toBe('standard')
+      await arriveAtAnas(anaSession, [{ secret: 'f', name: 'F' }])
       expect(anaSession.qualityHold.value).toBe('low')
-      expect(anaSession.videoQualityInUse.value).toBe('low')
       await vi.waitFor(() => expect(anasVideoTrack()?.constraints).toEqual(videoConstraints('low')))
     })
 
@@ -800,12 +805,12 @@ describe('session', () => {
       expect(anaSession.videoQualityInUse.value).toBe('stills')
     })
 
-    it('sends stills once a seventh person is in the room', async () => {
+    it('sends stills once a ninth person is in the room', async () => {
       const anaSession = await startOnline(ana, 'high')
-      const more = ['e', 'f'].map((secret) => ({ secret, name: secret.toUpperCase() }))
+      const more = ['e', 'f', 'g', 'h'].map((secret) => ({ secret, name: secret.toUpperCase() }))
       await arriveAtAnas(anaSession, [bob, cleo, dan, ...more])
       expect(anaSession.qualityHold.value).toBe('low')
-      await arriveAtAnas(anaSession, [{ secret: 'g', name: 'G' }])
+      await arriveAtAnas(anaSession, [{ secret: 'i', name: 'I' }])
       expect(anaSession.qualityHold.value).toBe('stills')
       expect(anaSession.videoQualityInUse.value).toBe('stills')
     })
@@ -817,27 +822,27 @@ describe('session', () => {
     })
 
     it('goes back to the quality I chose when the room is no longer crowded', async () => {
-      const anaSession = await startOnline(ana, 'standard')
+      const anaSession = await startOnline(ana, 'high')
       await anaSession.startMedia()
       await arriveAtAnas(anaSession, [bob, cleo, dan])
-      hub.separate(ana, dan)
-      await vi.waitFor(() => expect(anasVideoTrack()?.constraints).toEqual(videoConstraints('standard')))
       expect(anaSession.videoQualityInUse.value).toBe('standard')
+      hub.separate(ana, dan)
+      await vi.waitFor(() => expect(anaSession.videoQualityInUse.value).toBe('high'))
     })
 
-    it('turns the camera on at low quality', async () => {
+    it('turns the camera on at the quality the crowd holds', async () => {
       const anaSession = await startOnline(ana)
       await arriveAtAnas(anaSession, [bob, cleo, dan])
       await anaSession.startMedia()
-      expect(cameras.get(ana.secret)?.requests).toEqual([{ audio: true, video: videoConstraints('low') }])
+      expect(cameras.get(ana.secret)?.requests).toEqual([{ audio: true, video: videoConstraints('standard') }])
     })
 
-    it('opens the camera on the other side at low quality', async () => {
+    it('opens the camera on the other side at the quality the crowd holds', async () => {
       const anaSession = await startOnline(ana)
       await anaSession.startMedia()
       await arriveAtAnas(anaSession, [bob, cleo, dan])
       await anaSession.switchCamera()
-      expect(cameras.get(ana.secret)?.requests.at(-1)).toEqual({ audio: false, video: { ...videoConstraints('low'), facingMode: { exact: 'environment' } } })
+      expect(cameras.get(ana.secret)?.requests.at(-1)).toEqual({ audio: false, video: { ...videoConstraints('standard'), facingMode: { exact: 'environment' } } })
     })
   })
 

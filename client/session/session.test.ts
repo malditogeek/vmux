@@ -94,7 +94,7 @@ describe('session', () => {
     identity: Identity,
     videoQuality?: VideoQuality,
     getUserMedia?: () => Promise<MediaStream>,
-    choices: { relayOnly?: boolean; hideAddress?: boolean; countsCameras?: boolean } = {},
+    choices: { relayOnly?: boolean; hideAddress?: boolean; countsCameras?: boolean; videoCodecs?: RTCRtpCodec[] } = {},
   ) => {
     const device = camera()
     cameras.set(identity.secret, device)
@@ -110,6 +110,7 @@ describe('session', () => {
       relayOnly: choices.relayOnly ?? false,
       hideAddress: choices.hideAddress,
       countCameras: choices.countsCameras === false ? undefined : () => device.countCameras(),
+      videoCodecs: choices.videoCodecs,
       videoQuality,
       captureStill: async (stream) => {
         stillsCaptured.push(stream.id)
@@ -775,6 +776,22 @@ describe('session', () => {
       expect(anaSession.qualityHold.value).toBe('low')
       expect(anaSession.videoQualityInUse.value).toBe('low')
       await vi.waitFor(() => expect(anasVideoTrack()?.constraints).toEqual(videoConstraints('low')))
+    })
+
+    it('prefers H.264 once a fourth person is in the room, as browsers usually encode it in hardware, once for each connection', async () => {
+      const vp9: RTCRtpCodec = { mimeType: 'video/VP9', clockRate: 90000 }
+      const h264: RTCRtpCodec = { mimeType: 'video/H264', clockRate: 90000 }
+      const anaSession = start(ana, undefined, undefined, { videoCodecs: [h264, vp9] })
+      await vi.waitFor(() => expect(anaSession.status.value).toBe('online'))
+      await anaSession.startMedia()
+      const anasFirstChoices = () =>
+        network.connections.flatMap((connection) => connection.getTransceivers().flatMap((transceiver) => transceiver.codecPreferences?.[0]?.mimeType ?? []))
+      await arriveAtAnas(anaSession, [bob, cleo])
+      await vi.waitFor(() => expect(anasFirstChoices()).toHaveLength(2))
+      expect(new Set(anasFirstChoices())).toEqual(new Set(['video/VP9']))
+      await arriveAtAnas(anaSession, [dan])
+      await vi.waitFor(() => expect(anasFirstChoices()).toHaveLength(3))
+      expect(new Set(anasFirstChoices())).toEqual(new Set(['video/H264']))
     })
 
     it('keeps sending stills when I chose them, as they weigh less than low video', async () => {

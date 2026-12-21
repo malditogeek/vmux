@@ -39,7 +39,9 @@ export class PeerLink {
   private readonly connection: RTCPeerConnection
   private readonly polite: boolean
   private readonly sendSignal: (payload: SignalPayload) => void
-  private readonly videoCodecs: RTCRtpCodec[]
+  private videoCodecs: RTCRtpCodec[]
+  private readonly videoSenders = new Set<RTCRtpSender>()
+  private videoCodecsToAgree = false
   private readonly events = new Emitter<PeerLinkEvents>()
   private channel: RTCDataChannel | null = null
   private stillsChannel: RTCDataChannel | null = null
@@ -157,13 +159,30 @@ export class PeerLink {
     this.screenSender = null
   }
 
+  preferVideoCodecs(codecs: RTCRtpCodec[]): void {
+    if (sameCodecs(codecs, this.videoCodecs)) return
+    this.videoCodecs = codecs
+    this.videoSenders.forEach((sender) => this.applyVideoCodecs(sender))
+    this.videoCodecsToAgree = this.videoSenders.size > 0
+    this.agreeVideoCodecs()
+  }
+
+  private agreeVideoCodecs(): void {
+    if (!this.videoCodecsToAgree || this.makingOffer || this.connection.signalingState !== 'stable') return
+    this.videoCodecsToAgree = false
+    void this.offer()
+  }
+
   private startSending(track: MediaStreamTrack, stream: MediaStream): RTCRtpSender {
     const sender = this.connection.addTrack(track, stream)
-    if (track.kind === 'video') this.preferVideoCodecs(sender)
+    if (track.kind === 'video') {
+      this.videoSenders.add(sender)
+      this.applyVideoCodecs(sender)
+    }
     return sender
   }
 
-  private preferVideoCodecs(sender: RTCRtpSender): void {
+  private applyVideoCodecs(sender: RTCRtpSender): void {
     if (this.videoCodecs.length === 0) return
     try {
       this.connection
@@ -205,6 +224,7 @@ export class PeerLink {
       await this.connection.setLocalDescription()
       this.shareLocalDescription()
     }
+    this.agreeVideoCodecs()
   }
 
   private keepsTheirCertificate(description: RTCSessionDescriptionInit): boolean {
@@ -316,4 +336,9 @@ function trackOf(stream: MediaStream | null, kind: MediaKind): MediaStreamTrack 
 
 function transportPolicyFor(relayOnly: boolean): RTCIceTransportPolicy {
   return relayOnly ? 'relay' : 'all'
+}
+
+function sameCodecs(one: RTCRtpCodec[], other: RTCRtpCodec[]): boolean {
+  const named = (codecs: RTCRtpCodec[]) => codecs.map((codec) => `${codec.mimeType} ${codec.sdpFmtpLine ?? ''}`).join(',')
+  return named(one) === named(other)
 }

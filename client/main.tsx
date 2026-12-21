@@ -6,7 +6,6 @@ import { browserInstallOffer } from './install/browserInstallOffer.ts'
 import { browserMicMeter } from './rtc/browserMicMeter.ts'
 import { browserStillCapture } from './rtc/browserStill.ts'
 import type { CountCameras, GetDisplayMedia } from './rtc/media.ts'
-import { mostEfficientFirst } from './rtc/videoCodecs.ts'
 import { Session } from './session/session.ts'
 import { openBrowserSocket, signalingUrl } from './signaling/browserSocket.ts'
 import { browserPost, openPostSocket } from './signaling/postSocket.ts'
@@ -16,7 +15,7 @@ import './styles.css'
 
 const installOffer = browserInstallOffer()
 const relayOnly = new URLSearchParams(location.search).has('relay')
-const videoCodecs = mostEfficientFirst(RTCRtpReceiver.getCapabilities('video')?.codecs ?? [])
+const videoCodecs = RTCRtpReceiver.getCapabilities('video')?.codecs ?? []
 
 function screenCaptureOfThisBrowser(): GetDisplayMedia | undefined {
   if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return undefined

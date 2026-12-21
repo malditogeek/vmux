@@ -21,6 +21,7 @@ import {
 } from '../rtc/media.ts'
 import type { LinkStats } from '../rtc/callStats.ts'
 import { PeerLink, type RtcFactory } from '../rtc/peerLink.ts'
+import { videoCodecsFor } from '../rtc/videoCodecs.ts'
 import { DEFAULT_VIDEO_QUALITY, holdFor, qualityInUse, type QualityHold, type VideoQuality } from '../rtc/videoQuality.ts'
 import type { SignalingClient } from '../signaling/signalingClient.ts'
 import { MessageBudget } from '../../shared/messageBudget.ts'
@@ -67,6 +68,7 @@ export class Session {
   readonly sendsStills = computed(() => this.videoQualityInUse.value === 'stills')
   readonly qualityHold = computed<QualityHold>(() => holdFor(this.people.value.length + MYSELF))
   readonly videoQualityInUse = computed<VideoQuality>(() => qualityInUse(this.videoQuality.value, this.qualityHold.value))
+  private readonly videoCodecsInUse = computed(() => videoCodecsFor(this.options.videoCodecs ?? [], this.qualityHold.value))
   readonly roomChat = signal<ChatLine[]>([])
   readonly chatLinesSoFar = signal(0)
   readonly latestArrival = signal<Person | null>(null)
@@ -96,6 +98,7 @@ export class Session {
   private pickingScreen = false
   private readonly stopTellingWhatIShow: () => void
   private readonly stopFollowingTheCrowd: () => void
+  private readonly stopFollowingTheCodecs: () => void
   private readonly stopSendingStills: () => void
   private stillOnItsWay = false
   private listening = false
@@ -111,6 +114,7 @@ export class Session {
     this.canShareScreen = options.getDisplayMedia !== undefined
     this.stopTellingWhatIShow = effect(() => this.tellEveryone({ type: 'showing', ...this.showing.value }))
     this.stopFollowingTheCrowd = this.videoQualityInUse.subscribe(() => this.sendVideoAtQualityInUse())
+    this.stopFollowingTheCodecs = this.videoCodecsInUse.subscribe((codecs) => this.links.forEach((link) => link.preferVideoCodecs(codecs)))
     this.stopSendingStills = this.sendsStills.subscribe((sends) => {
       if (sends) this.sendStillsEverySecond()
     })
@@ -231,6 +235,7 @@ export class Session {
     this.disposed = true
     this.stopTellingWhatIShow()
     this.stopFollowingTheCrowd()
+    this.stopFollowingTheCodecs()
     this.stopSendingStills()
     this.stopListeningForSpeakers()
     this.options.signaling.close()
@@ -273,7 +278,7 @@ export class Session {
       createConnection: this.options.createConnection,
       iceServers: this.options.signaling.iceServers,
       relayOnly: this.relaysEverything(),
-      videoCodecs: this.options.videoCodecs ?? [],
+      videoCodecs: this.videoCodecsInUse.value,
       sendSignal: (payload) => this.options.signaling.signal(personId, payload),
     })
     link.setSendsCamera(!this.sendsStills.value)

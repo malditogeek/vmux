@@ -228,6 +228,56 @@ describe('peer link', () => {
       expect(preferencesByKind(network.connections[0] as FakePeerConnection)).toEqual({ audio: null, video: null })
     })
 
+    it('switches video codecs during a call, and agrees them again with the other side', async () => {
+      const h264: RTCRtpCodec = { mimeType: 'video/H264', clockRate: 90000 }
+      const sentByAna: SignalPayload[] = []
+      const { ana: anaLink, bob: bobLink } = linkPair(network, false, sentByAna, [vp9, h264])
+      await Promise.all([opened(anaLink), opened(bobLink)])
+      anaLink.setLocalMedia(asMediaStream(new FakeMediaStream('ana-cam', ['audio', 'video'])))
+      const anaConnection = network.connections[0] as FakePeerConnection
+      await vi.waitFor(() => expect(anaConnection.signalingState).toBe('stable'))
+      const descriptions = () => sentByAna.filter((payload) => payload.kind === 'description').length
+      const before = descriptions()
+      anaLink.preferVideoCodecs([h264, vp9])
+      expect(preferencesByKind(anaConnection)).toEqual({ audio: null, video: [h264, vp9] })
+      await vi.waitFor(() => expect(descriptions()).toBeGreaterThan(before))
+    })
+
+    it('waits for an agreement under way before agreeing new video codecs', async () => {
+      const h264: RTCRtpCodec = { mimeType: 'video/H264', clockRate: 90000 }
+      const sentByAna: SignalPayload[] = []
+      const { ana: anaLink, bob: bobLink } = linkPair(network, false, sentByAna, [vp9, h264])
+      await Promise.all([opened(anaLink), opened(bobLink)])
+      const atBob: MediaStream[] = []
+      bobLink.on('remoteStream', (stream) => atBob.push(stream))
+      anaLink.setLocalMedia(asMediaStream(new FakeMediaStream('ana-cam', ['audio', 'video'])))
+      await vi.waitFor(() => expect(atBob.at(-1)?.getTracks()).toHaveLength(2))
+      const anaConnection = network.connections[0] as FakePeerConnection
+      await vi.waitFor(() => expect(anaConnection.signalingState).toBe('stable'))
+      const offersFromAna = () => sentByAna.filter((payload) => payload.kind === 'description' && payload.description.type === 'offer').length
+      const offersBefore = offersFromAna()
+      anaConnection.signalingState = 'have-remote-offer'
+      anaLink.preferVideoCodecs([h264, vp9])
+      anaConnection.signalingState = 'stable'
+      await Promise.resolve()
+      expect(offersFromAna()).toBe(offersBefore)
+      bobLink.setLocalMedia(asMediaStream(new FakeMediaStream('bob-cam', ['audio', 'video'])))
+      await vi.waitFor(() => expect(offersFromAna()).toBeGreaterThan(offersBefore))
+    })
+
+    it('leaves a call alone when the video codecs it is asked for are the ones it has', async () => {
+      const { ana: anaLink, bob: bobLink } = linkPair(network, false, [], [vp9, vp8])
+      await Promise.all([opened(anaLink), opened(bobLink)])
+      anaLink.setLocalMedia(asMediaStream(new FakeMediaStream('ana-cam', ['audio', 'video'])))
+      const anaConnection = network.connections[0] as FakePeerConnection
+      const offering = vi.spyOn(anaConnection, 'setLocalDescription')
+      offering.mockClear()
+      anaLink.preferVideoCodecs([{ ...vp9 }, { ...vp8 }])
+      expect(offering).not.toHaveBeenCalled()
+      anaLink.preferVideoCodecs([vp8, vp9])
+      expect(offering).toHaveBeenCalled()
+    })
+
     it('still sends video when the browser refuses the codecs', async () => {
       const { ana: anaLink, bob: bobLink } = linkPair(network, false, [], [vp9, vp8])
       network.connections.forEach((connection) => (connection.refusesCodecPreferences = true))

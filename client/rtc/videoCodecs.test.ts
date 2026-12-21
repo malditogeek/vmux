@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mostEfficientFirst } from './videoCodecs.ts'
+import { mostEfficientFirst, videoCodecsFor } from './videoCodecs.ts'
 
 const codec = (mimeType: string, sdpFmtpLine?: string): RTCRtpCodec => ({ mimeType, clockRate: 90000, ...(sdpFmtpLine && { sdpFmtpLine }) })
 
@@ -29,5 +29,22 @@ describe('video codecs', () => {
     const browserOrder = [codec('video/VP8'), codec('video/VP9')]
     mostEfficientFirst(browserOrder)
     expect(names(browserOrder)).toEqual(['video/VP8', 'video/VP9'])
+  })
+
+  it('puts H.264 first while a crowd holds the quality, as browsers usually encode it in hardware, once for each connection', () => {
+    const browserOrder = [codec('video/VP8'), codec('video/H264', 'profile-level-id=42e01f'), codec('video/AV1'), codec('video/VP9'), codec('video/H264', 'profile-level-id=640c1f')]
+    expect(videoCodecsFor(browserOrder, 'low').map((each) => each.sdpFmtpLine ?? each.mimeType)).toEqual([
+      'profile-level-id=42e01f',
+      'profile-level-id=640c1f',
+      'video/VP9',
+      'video/AV1',
+      'video/VP8',
+    ])
+    expect(names(videoCodecsFor(browserOrder, 'stills'))[0]).toBe('video/H264')
+  })
+
+  it('keeps the most efficient first while there is no crowd', () => {
+    const browserOrder = [codec('video/VP8'), codec('video/H264'), codec('video/AV1'), codec('video/VP9')]
+    expect(names(videoCodecsFor(browserOrder, 'none'))).toEqual(['video/VP9', 'video/AV1', 'video/VP8', 'video/H264'])
   })
 })

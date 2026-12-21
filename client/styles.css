@@ -704,6 +704,12 @@ main {
   color: var(--fg-faint);
 }
 
+.quality-picker .held {
+  grid-column: 1 / -1;
+  margin: var(--space-2) 0 0;
+  color: var(--fg-dim);
+}
+
 .address-switch {
   width: 100%;
   text-align: left;

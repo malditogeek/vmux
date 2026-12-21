@@ -20,7 +20,7 @@ import {
   type OpenedCamera,
 } from '../rtc/media.ts'
 import { PeerLink, type RtcFactory } from '../rtc/peerLink.ts'
-import { DEFAULT_VIDEO_QUALITY, type VideoQuality } from '../rtc/videoQuality.ts'
+import { CROWD_VIDEO_QUALITY, DEFAULT_VIDEO_QUALITY, isCrowd, type VideoQuality } from '../rtc/videoQuality.ts'
 import type { SignalingClient } from '../signaling/signalingClient.ts'
 import { MessageBudget } from '../../shared/messageBudget.ts'
 import { createPerson, learnWhatTheyShow, NAME_NOT_KNOWN_YET, receiveStream, type ChatLine, type Person } from './person.ts'
@@ -46,12 +46,15 @@ const CHAT_LINES_KEPT = 500
 const CHAT_LINES_PER_SECOND = 5
 const ARRIVAL_POINTED_OUT_MS = 6000
 const RELAY_URL = /^turns?:/i
+const MYSELF = 1
 
 export class Session {
   readonly identity: Identity
   readonly name
   readonly videoQuality
   readonly people = signal<Person[]>([])
+  readonly crowded = computed(() => isCrowd(this.people.value.length + MYSELF))
+  readonly videoQualityInUse = computed<VideoQuality>(() => (this.crowded.value ? CROWD_VIDEO_QUALITY : this.videoQuality.value))
   readonly roomChat = signal<ChatLine[]>([])
   readonly chatLinesSoFar = signal(0)
   readonly latestArrival = signal<Person | null>(null)
@@ -79,6 +82,7 @@ export class Session {
   private screenWanted = false
   private pickingScreen = false
   private readonly stopTellingWhatIShow: () => void
+  private readonly stopFollowingTheCrowd: () => void
 
   constructor(options: SessionOptions) {
     this.options = options
@@ -88,6 +92,7 @@ export class Session {
     this.hidesAddress = signal(options.hideAddress ?? false)
     this.canShareScreen = options.getDisplayMedia !== undefined
     this.stopTellingWhatIShow = effect(() => this.tellEveryone({ type: 'showing', ...this.showing.value }))
+    this.stopFollowingTheCrowd = this.crowded.subscribe(() => this.sendVideoAtQualityInUse())
     options.signaling.onMessage((message) => this.receive(message))
     options.signaling.onDisconnect(() => this.signalingLost())
     options.signaling.connect()
@@ -162,7 +167,7 @@ export class Session {
 
   setVideoQuality(quality: VideoQuality): void {
     this.videoQuality.value = quality
-    if (this.localStream.value) void applyVideoQuality(this.localStream.value, quality)
+    this.sendVideoAtQualityInUse()
   }
 
   setHideAddress(hide: boolean): void {
@@ -187,6 +192,7 @@ export class Session {
 
   dispose(): void {
     this.stopTellingWhatIShow()
+    this.stopFollowingTheCrowd()
     this.options.signaling.close()
     this.forgetEveryone()
     this.stopWantingMedia()
@@ -256,6 +262,10 @@ export class Session {
     }, ARRIVAL_POINTED_OUT_MS)
   }
 
+  private sendVideoAtQualityInUse(): void {
+    if (this.localStream.value) void applyVideoQuality(this.localStream.value, this.videoQualityInUse.value)
+  }
+
   private relaysEverything(): boolean {
     return this.options.relayOnly || this.hidesAddress.value
   }
@@ -320,7 +330,7 @@ export class Session {
 
   private async turnOnMedia(): Promise<MediaStream | null> {
     try {
-      const stream = await requestMedia(this.options.getUserMedia, this.videoQuality.value)
+      const stream = await requestMedia(this.options.getUserMedia, this.videoQualityInUse.value)
       this.localStream.value = stream
       this.micOn.value = true
       this.cameraOn.value = true
@@ -339,7 +349,7 @@ export class Session {
 
   private async openCamera(facing: CameraFacing): Promise<OpenedCamera | null> {
     try {
-      return { stream: await requestCameraFacing(this.options.getUserMedia, this.videoQuality.value, facing), facing }
+      return { stream: await requestCameraFacing(this.options.getUserMedia, this.videoQualityInUse.value, facing), facing }
     } catch (error) {
       if (isNoCameraFacing(error)) this.canSwitchCamera.value = false
       return null

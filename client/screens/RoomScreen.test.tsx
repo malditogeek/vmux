@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/pre
 import { describe, expect, it, vi } from 'vitest'
 import type { Session } from '../session/session.ts'
 import { fakeMicMeter } from '../testing/fakeMicMeter.ts'
-import { ana, bob, cleo, createFixture, type Fixture } from '../testing/sessionFixture.ts'
+import { ana, bob, cleo, createFixture, dan, type Fixture } from '../testing/sessionFixture.ts'
 import { RoomScreen } from './RoomScreen.tsx'
 
 const roomName = 'k3fp-9xqa-m2tc'
@@ -395,6 +395,21 @@ describe('room', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Low, 360p' }))
     expect(session.videoQuality.value).toBe('low')
     expect(screen.getByRole('button', { name: 'Video quality' }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('holds my video at low once a fourth person is in the room, and gives my choice back when they leave', async () => {
+    const { fixture, anaSession } = await roomWithBobAndCleo()
+    const danSession = fixture.sessionFor(dan)
+    await waitFor(() => expect(danSession.status.value).toBe('online'))
+    fireEvent.click(screen.getByRole('button', { name: 'Video quality' }))
+    expect(screen.getByRole('radio', { name: 'High, 1080p' }).getAttribute('aria-checked')).toBe('true')
+    fixture.hub.introduce(ana, dan)
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Low, 360p' }).getAttribute('aria-checked')).toBe('true'))
+    expect(screen.getByText('Low while 4 or more are here.')).toBeTruthy()
+    expect(anaSession.videoQuality.value).toBe('high')
+    fixture.hub.separate(ana, dan)
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'High, 1080p' }).getAttribute('aria-checked')).toBe('true'))
+    expect(screen.queryByText('Low while 4 or more are here.')).toBeNull()
   })
 
   it('sends chat to everyone once chat is open', async () => {

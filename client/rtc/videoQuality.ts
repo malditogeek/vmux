@@ -6,6 +6,10 @@ export type VideoQuality = (typeof VIDEO_QUALITIES)[number]
 
 export const DEFAULT_VIDEO_QUALITY: VideoQuality = 'high'
 
+export const CROWD_SIZE = 4
+
+export const CROWD_VIDEO_QUALITY: VideoQuality = 'low'
+
 export const VIDEO_SIZES: Record<VideoQuality, { width: number; height: number; frameRate: number }> = {
   low: { width: 640, height: 360, frameRate: 15 },
   standard: { width: 1280, height: 720, frameRate: 30 },
@@ -17,6 +21,10 @@ const STORAGE_KEY = 'vmux.videoQuality'
 export function videoConstraints(quality: VideoQuality): MediaTrackConstraints {
   const { width, height, frameRate } = VIDEO_SIZES[quality]
   return { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: frameRate } }
+}
+
+export function isCrowd(peopleInRoom: number): boolean {
+  return peopleInRoom >= CROWD_SIZE
 }
 
 export function loadVideoQuality(storage: Storage): VideoQuality {

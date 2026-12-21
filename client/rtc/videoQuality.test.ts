@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FakeStorage } from '../testing/fakeStorage.ts'
-import { DEFAULT_VIDEO_QUALITY, loadVideoQuality, saveVideoQuality, videoConstraints, type VideoQuality } from './videoQuality.ts'
+import { CROWD_VIDEO_QUALITY, DEFAULT_VIDEO_QUALITY, isCrowd, loadVideoQuality, saveVideoQuality, videoConstraints, type VideoQuality } from './videoQuality.ts'
 
 describe('video quality', () => {
   it.each<[VideoQuality, number, number, number]>([
@@ -26,5 +26,13 @@ describe('video quality', () => {
     const storage = new FakeStorage()
     storage.setItem('vmux.videoQuality', 'hologram')
     expect(loadVideoQuality(storage)).toBe('high')
+  })
+
+  it('calls four or more people a crowd', () => {
+    expect([1, 2, 3, 4, 5, 6].filter(isCrowd)).toEqual([4, 5, 6])
+  })
+
+  it('is low in a crowd', () => {
+    expect(CROWD_VIDEO_QUALITY).toBe('low')
   })
 })

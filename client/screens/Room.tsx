@@ -48,7 +48,7 @@ export function Room({ session, roomName, link, copyText, onLeave }: RoomProps) 
       {open === 'chat' && <ChatPanel lines={lines} onSend={(text) => session.broadcastChat(text)} onRead={() => setLinesSeen(linesSoFar)} />}
       {open === 'quality' && (
         <div class="quality-panel">
-          <QualityPicker quality={session.videoQuality.value} onPick={(quality) => session.setVideoQuality(quality)} />
+          <QualityPicker quality={session.videoQualityInUse.value} crowded={session.crowded.value} onPick={(quality) => session.setVideoQuality(quality)} />
           {session.canHideAddress.value && <HideAddressSwitch on={session.hidesAddress.value} onSwitch={(hide) => session.setHideAddress(hide)} />}
         </div>
       )}

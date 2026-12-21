@@ -6,7 +6,7 @@ vmux runs in the browser with no plugins. Video, sound and chat go straight from
 
 - **Start video call**: makes a room with a random ID and puts you in it, camera and mic on. Share the ID or the link.
 - **Join video call**: type the ID or open the link. A lobby previews your camera and mic before you join.
-- **In the chat**: up to 6 people, text chat, three video qualities (360p, 720p, 1080p, starting at 1080p), sharing a screen, window or tab next to your camera, and a name you can edit on your own tile. With two people the other person fills the screen and you sit in the corner; with more, everybody gets an equal tile, a shared screen takes the stage, and clicking any tile puts that one on the stage instead.
+- **In the chat**: up to 6 people, text chat, three video qualities (360p, 720p, 1080p, starting at 1080p, and held at 360p while four or more people are in the call), sharing a screen, window or tab next to your camera, and a name you can edit on your own tile. With two people the other person fills the screen and you sit in the corner; with more, everybody gets an equal tile, a shared screen takes the stage, and clicking any tile puts that one on the stage instead.
 
 There are no accounts. You get a random four character name, kept in your browser. The server never sees names.
 

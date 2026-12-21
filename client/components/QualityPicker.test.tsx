@@ -22,4 +22,19 @@ describe('quality picker', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Low, 360p' }))
     expect(onPick).toHaveBeenCalledWith('low')
   })
+
+  it('says nothing about a crowd in a small room', () => {
+    render(<QualityPicker quality="high" onPick={() => {}} />)
+    expect(screen.queryByText('Low while 4 or more are here.')).toBeNull()
+    expect(screen.getAllByRole('radio').every((choice) => !(choice as HTMLButtonElement).disabled)).toBe(true)
+  })
+
+  it('holds the quality in a crowd and says why', () => {
+    const onPick = vi.fn()
+    render(<QualityPicker quality="low" crowded onPick={onPick} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'High, 1080p' }))
+    expect(onPick).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('radio').every((choice) => (choice as HTMLButtonElement).disabled)).toBe(true)
+    expect(screen.getByText('Low while 4 or more are here.')).toBeTruthy()
+  })
 })

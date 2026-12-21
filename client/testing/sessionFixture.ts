@@ -8,6 +8,7 @@ import { FakeSignalingHub } from './fakeSignalingHub.ts'
 export const ana: Identity = { secret: 'a', name: 'Ana Lopez' }
 export const bob: Identity = { secret: 'b', name: 'Bob' }
 export const cleo: Identity = { secret: 'c', name: 'Cleo' }
+export const dan: Identity = { secret: 'd', name: 'Dan' }
 
 export type Fixture = {
   hub: FakeSignalingHub

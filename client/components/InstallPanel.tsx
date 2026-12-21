@@ -1,17 +1,9 @@
 import type { InstallOffer } from '../install/installOffer.ts'
 import { Icon } from './Icon.tsx'
-import { IconButton } from './IconButton.tsx'
 
-type InstallPanelProps = { offer: InstallOffer; onClose: () => void }
-
-export function InstallPanel({ offer, onClose }: InstallPanelProps) {
-  const install = async () => {
-    if (offer.kind === 'prompt') await offer.install()
-    onClose()
-  }
-
+export function InstallPanel({ offer }: { offer: InstallOffer }) {
   return (
-    <aside class="install-offer ticked" aria-label="Install vmux">
+    <aside class="install-offer" aria-label="Install vmux">
       <div class="install-offer-words">
         <p class="label">Install vmux</p>
         <p>Start a call from your home screen.</p>
@@ -23,12 +15,11 @@ export function InstallPanel({ offer, onClose }: InstallPanelProps) {
         )}
       </div>
       {offer.kind === 'prompt' && (
-        <button type="button" onClick={install}>
+        <button type="button" onClick={() => void offer.install()}>
           <Icon name="install" />
           Install
         </button>
       )}
-      <IconButton icon="close" label="Close" onClick={onClose} />
     </aside>
   )
 }

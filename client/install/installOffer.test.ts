@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FakeStorage } from '../testing/fakeStorage.ts'
-import { closeInstallOffer, isAppleTouch, loadInstallOfferClosed, offerFor } from './installOffer.ts'
+import { isAppleTouch, offerFor } from './installOffer.ts'
 
 const androidPhone = { phone: true, installed: false, apple: false }
 const iPhone = { phone: true, installed: false, apple: true }
@@ -39,14 +38,5 @@ describe('telling Apple touch devices apart', () => {
     ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36', 5, false],
   ])('%s with %i touch points', (userAgent, touchPoints, apple) => {
     expect(isAppleTouch(userAgent, touchPoints)).toBe(apple)
-  })
-})
-
-describe('closing the offer', () => {
-  it('is open until closed, then stays closed', () => {
-    const storage = new FakeStorage()
-    expect(loadInstallOfferClosed(storage)).toBe(false)
-    closeInstallOffer(storage)
-    expect(loadInstallOfferClosed(storage)).toBe(true)
   })
 })

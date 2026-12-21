@@ -1,12 +1,14 @@
 import { useState } from 'preact/hooks'
 import { HowItWorks } from '../components/HowItWorks.tsx'
 import { Icon } from '../components/Icon.tsx'
+import { InstallPanel } from '../components/InstallPanel.tsx'
 import { JoinRoomForm } from '../components/JoinRoomForm.tsx'
 import { Logo } from '../components/Logo.tsx'
+import type { InstallOffer } from '../install/installOffer.ts'
 
-type HomeProps = { onStart: () => void; onJoin: (roomName: string) => void; canHideAddress: boolean }
+type HomeProps = { onStart: () => void; onJoin: (roomName: string) => void; canHideAddress: boolean; installOffer: InstallOffer | null }
 
-export function Home({ onStart, onJoin, canHideAddress }: HomeProps) {
+export function Home({ onStart, onJoin, canHideAddress, installOffer }: HomeProps) {
   const [joining, setJoining] = useState(false)
 
   return (
@@ -37,6 +39,7 @@ export function Home({ onStart, onJoin, canHideAddress }: HomeProps) {
             Encryption helps, but don't trust any software with your life. vmux doesn't hide your IP address{canHideAddress && ' unless you tell it to'}.
           </p>
         </div>
+        {installOffer && <InstallPanel offer={installOffer} />}
       </div>
       <HowItWorks />
     </main>

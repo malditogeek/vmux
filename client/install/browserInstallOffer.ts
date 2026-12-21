@@ -11,6 +11,7 @@ export function browserInstallOffer(): ReadonlySignal<InstallOffer | null> {
     const sheet = event as InstallPromptEvent
     offer.value = offerFor(device, async () => {
       await sheet.prompt()
+      offer.value = null
     })
   })
   addEventListener('appinstalled', () => (offer.value = null))

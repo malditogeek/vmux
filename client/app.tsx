@@ -4,11 +4,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { LocationProvider, Route, Router, useLocation, useRoute } from 'preact-iso'
 import { createRoomName, normalizeRoomName, roomPath, ROOMS_PATH } from '../shared/roomName.ts'
 import type { StartLiquid } from './backdrop/liquid.ts'
-import { InstallPanel } from './components/InstallPanel.tsx'
 import { LiquidBackground } from './components/LiquidBackground.tsx'
 import { Logo } from './components/Logo.tsx'
 import { rememberedIdentity, saveIdentity, type Identity, type RandomBytes } from './identity/identity.ts'
-import { closeInstallOffer, loadInstallOfferClosed, type InstallOffer } from './install/installOffer.ts'
+import type { InstallOffer } from './install/installOffer.ts'
 import { loadHideAddress, saveHideAddress } from './rtc/addressPrivacy.ts'
 import type { MicMeter } from './rtc/micLevel.ts'
 import { loadVideoQuality, saveVideoQuality, type VideoQuality } from './rtc/videoQuality.ts'
@@ -47,10 +46,12 @@ export function App({ env }: { env: AppEnvironment }) {
         route(roomPath(roomName))
       }
       return (
-        <>
-          <Home onStart={start} onJoin={(roomName) => route(roomPath(roomName))} canHideAddress={session.canHideAddress.value} />
-          <OfferToInstall offer={env.installOffer} storage={env.storage} />
-        </>
+        <Home
+          onStart={start}
+          onJoin={(roomName) => route(roomPath(roomName))}
+          canHideAddress={session.canHideAddress.value}
+          installOffer={env.installOffer.value}
+        />
       )
     }
   }, [session, env])
@@ -94,16 +95,6 @@ export function App({ env }: { env: AppEnvironment }) {
       </LocationProvider>
     </SessionContext.Provider>
   )
-}
-
-function OfferToInstall({ offer, storage }: { offer: ReadonlySignal<InstallOffer | null>; storage: Storage }) {
-  const [closed, setClosed] = useState(() => loadInstallOfferClosed(storage))
-  const close = () => {
-    closeInstallOffer(storage)
-    setClosed(true)
-  }
-  if (closed || !offer.value) return null
-  return <InstallPanel offer={offer.value} onClose={close} />
 }
 
 function SessionShell({ children }: { children: ComponentChildren }) {

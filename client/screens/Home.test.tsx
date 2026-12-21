@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/preact'
 import { describe, expect, it, vi } from 'vitest'
+import type { InstallOffer } from '../install/installOffer.ts'
 import { Home } from './Home.tsx'
 
-function renderHome(canHideAddress = false) {
+function renderHome(canHideAddress = false, installOffer: InstallOffer | null = null) {
   const onStart = vi.fn()
   const onJoin = vi.fn()
-  render(<Home onStart={onStart} onJoin={onJoin} canHideAddress={canHideAddress} />)
+  render(<Home onStart={onStart} onJoin={onJoin} canHideAddress={canHideAddress} installOffer={installOffer} />)
   return { onStart, onJoin }
 }
 
@@ -40,6 +41,18 @@ describe('home', () => {
   it('says the address can be hidden when it can', () => {
     renderHome(true)
     expect(screen.getByText(/vmux doesn't hide your IP address unless you tell it to\.$/)).toBeTruthy()
+  })
+
+  it('offers to install vmux in its first screen, under start and join', () => {
+    renderHome(false, { kind: 'steps' })
+    const offer = screen.getByRole('complementary', { name: 'Install vmux' })
+    expect(offer.parentElement?.classList.contains('first-view')).toBe(true)
+    expect(offer.previousElementSibling?.contains(screen.getByRole('button', { name: 'Start video call' }))).toBe(true)
+  })
+
+  it('offers nothing to install when the device cannot', () => {
+    renderHome()
+    expect(screen.queryByRole('complementary', { name: 'Install vmux' })).toBeNull()
   })
 
   it('leads with one click', () => {

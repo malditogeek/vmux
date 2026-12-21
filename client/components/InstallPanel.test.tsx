@@ -1,12 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact'
+import { fireEvent, render, screen } from '@testing-library/preact'
 import { describe, expect, it, vi } from 'vitest'
 import type { InstallOffer } from '../install/installOffer.ts'
 import { InstallPanel } from './InstallPanel.tsx'
 
 function renderPanel(offer: InstallOffer) {
-  const onClose = vi.fn()
-  render(<InstallPanel offer={offer} onClose={onClose} />)
-  return { onClose, panel: screen.getByRole('complementary', { name: 'Install vmux' }) }
+  render(<InstallPanel offer={offer} />)
+  return { panel: screen.getByRole('complementary', { name: 'Install vmux' }) }
 }
 
 describe('install panel', () => {
@@ -15,12 +14,11 @@ describe('install panel', () => {
     expect(panel.textContent).toContain('Start a call from your home screen.')
   })
 
-  it('opens the install sheet, then closes', async () => {
+  it('opens the install sheet', () => {
     const install = vi.fn(async () => {})
-    const { onClose } = renderPanel({ kind: 'prompt', install })
+    renderPanel({ kind: 'prompt', install })
     fireEvent.click(screen.getByRole('button', { name: 'Install' }))
     expect(install).toHaveBeenCalled()
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
   it('gives the steps where no page can open the install sheet', () => {
@@ -29,9 +27,8 @@ describe('install panel', () => {
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
   })
 
-  it('closes', () => {
-    const { onClose } = renderPanel({ kind: 'steps' })
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(onClose).toHaveBeenCalled()
+  it('stays until vmux is installed, with nothing to close it', () => {
+    renderPanel({ kind: 'steps' })
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
   })
 })

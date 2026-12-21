@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { App, type AppEnvironment } from './app.tsx'
 import { loadIdentity, saveIdentity } from './identity/identity.ts'
-import { closeInstallOffer, loadInstallOfferClosed, type InstallOffer } from './install/installOffer.ts'
+import type { InstallOffer } from './install/installOffer.ts'
 import { loadHideAddress, saveHideAddress } from './rtc/addressPrivacy.ts'
 import { loadVideoQuality, saveVideoQuality, type VideoQuality } from './rtc/videoQuality.ts'
 import { fakeMicMeter } from './testing/fakeMicMeter.ts'
@@ -224,6 +224,7 @@ describe('app', () => {
     render(<App env={env} />)
     expect(screen.getByText('Nothing here.')).toBeTruthy()
   })
+
   it('offers to install vmux on the home screen when the phone can', () => {
     const { env } = environment(new FakeStorage(), { kind: 'steps' })
     render(<App env={env} />)
@@ -244,27 +245,19 @@ describe('app', () => {
     await waitFor(() => expect(screen.getByRole('complementary', { name: 'Install vmux' })).toBeTruthy())
   })
 
+  it('stops offering to install once vmux is installed', async () => {
+    const { env } = environment()
+    const offer = signal<InstallOffer | null>({ kind: 'steps' })
+    render(<App env={{ ...env, installOffer: offer }} />)
+    offer.value = null
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Install vmux' })).toBeNull())
+  })
+
   it('keeps the offer to install out of the way of a link to a call', async () => {
     history.replaceState(null, '', `/room/${NEW_ROOM}`)
     const { env } = environment(new FakeStorage(), { kind: 'steps' })
     render(<App env={env} />)
     await screen.findByRole('button', { name: 'Join' })
-    expect(screen.queryByRole('complementary', { name: 'Install vmux' })).toBeNull()
-  })
-
-  it('stops offering to install once closed, for good', async () => {
-    const { env, storage } = environment(new FakeStorage(), { kind: 'steps' })
-    render(<App env={env} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Install vmux' })).toBeNull())
-    expect(loadInstallOfferClosed(storage)).toBe(true)
-  })
-
-  it('does not offer to install again after it was closed', () => {
-    const storage = new FakeStorage()
-    closeInstallOffer(storage)
-    const { env } = environment(storage, { kind: 'steps' })
-    render(<App env={env} />)
     expect(screen.queryByRole('complementary', { name: 'Install vmux' })).toBeNull()
   })
 })

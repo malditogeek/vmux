@@ -84,17 +84,11 @@ test('a phone is offered to install vmux on the home page, never on a link to a 
   await ana.goto('/')
   const offer = ana.getByRole('complementary', { name: 'Install vmux' })
   await expect(offer).toContainText('Tap Share, then Add to Home Screen.')
+  await expect(offer.getByRole('button')).toHaveCount(0)
   await expect(ana.getByRole('button', { name: 'Start video call' })).toBeVisible()
   await screenshot(ana, testInfo, 'home-phone-install-offer')
 
   await ana.goto('/room/k3fp-9xqa-m2tc')
   await expect(ana.getByRole('button', { name: 'Join' })).toBeVisible()
-  await expect(offer).toHaveCount(0)
-
-  await ana.goto('/')
-  await offer.getByRole('button', { name: 'Close' }).click()
-  await expect(offer).toHaveCount(0)
-  await ana.reload()
-  await expect(ana.getByRole('button', { name: 'Start video call' })).toBeVisible()
   await expect(offer).toHaveCount(0)
 })

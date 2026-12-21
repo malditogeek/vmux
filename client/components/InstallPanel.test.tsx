@@ -9,9 +9,10 @@ function renderPanel(offer: InstallOffer) {
 }
 
 describe('install panel', () => {
-  it('says why to install', () => {
+  it('says why to install, with no heading', () => {
     const { panel } = renderPanel({ kind: 'steps' })
     expect(panel.textContent).toContain('Start a call from your home screen.')
+    expect(panel.textContent).not.toContain('Install vmux')
   })
 
   it('opens the install sheet', () => {

@@ -34,10 +34,10 @@ body {
 
 .liquid {
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
   z-index: -1;
   width: 100%;
-  height: 100%;
+  height: 100lvh;
   object-fit: cover;
   animation: fade var(--slow) var(--ease);
 }
@@ -376,7 +376,7 @@ main {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 100%;
+  min-height: calc(100svh - env(safe-area-inset-top));
 }
 
 .first-view > .landing:not(:last-child) {
@@ -612,15 +612,19 @@ main {
   min-height: var(--bar);
 }
 
+.install-offer {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
 .install-offer-words {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   color: var(--fg-dim);
-}
-
-.install-offer-words .label {
-  color: var(--fg);
 }
 
 .install-steps .icon {
@@ -630,7 +634,7 @@ main {
 }
 
 .install-offer button {
-  align-self: flex-start;
+  flex: none;
 }
 
 .join-room {

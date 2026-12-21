@@ -5,7 +5,6 @@ export function InstallPanel({ offer }: { offer: InstallOffer }) {
   return (
     <aside class="install-offer" aria-label="Install vmux">
       <div class="install-offer-words">
-        <p class="label">Install vmux</p>
         <p>Start a call from your home screen.</p>
         {offer.kind === 'steps' && (
           <p class="install-steps">

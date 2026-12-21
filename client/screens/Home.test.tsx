@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/preact'
+import { fireEvent, render, screen } from '@testing-library/preact'
 import { describe, expect, it, vi } from 'vitest'
 import type { InstallOffer } from '../install/installOffer.ts'
 import { Home } from './Home.tsx'
@@ -60,25 +60,8 @@ describe('home', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Private video calls in one click.')
   })
 
-  it('says how a call goes, in three steps', () => {
+  it('points to the questions and answers', () => {
     renderHome()
-    const steps = within(screen.getByRole('list', { name: 'How it works' })).getAllByRole('listitem')
-    expect(steps.map((step) => step.textContent)).toEqual([
-      'Click Start video call. You are in.',
-      'Share the link.',
-      'They open it and click Join.',
-    ])
-  })
-
-  it.each([
-    ['Do I need an account?', /No sign-up, no download, no app/],
-    ['Is it private?', /encrypted end to end/],
-    ['Does the link expire?', /Anyone who has the link can join/],
-    ['Is it an alternative to Google Meet, Zoom or Jitsi?', /up to 6 people/],
-    ['Can a script or an AI agent start a call?', /curl https:\/\/vmux\.co\/new/],
-  ])('answers %j', (question, answer) => {
-    renderHome()
-    const asked = screen.getByRole('heading', { level: 3, name: question })
-    expect(asked.nextElementSibling?.textContent).toMatch(answer)
+    expect(screen.getByRole('link', { name: 'FAQ' }).getAttribute('href')).toBe('/faq')
   })
 })

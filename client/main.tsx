@@ -4,6 +4,7 @@ import { browserLiquid } from './backdrop/browserLiquid.ts'
 import { browserRandomBytes } from './identity/identity.ts'
 import { browserInstallOffer } from './install/browserInstallOffer.ts'
 import { browserMicMeter } from './rtc/browserMicMeter.ts'
+import { browserStillCapture } from './rtc/browserStill.ts'
 import type { CountCameras, GetDisplayMedia } from './rtc/media.ts'
 import { mostEfficientFirst } from './rtc/videoCodecs.ts'
 import { Session } from './session/session.ts'
@@ -53,6 +54,7 @@ const browser: AppEnvironment = {
       getDisplayMedia: screenCaptureOfThisBrowser(),
       countCameras: countCamerasOfThisDevice,
       videoCodecs,
+      captureStill: browserStillCapture(),
       relayOnly,
       schedule: (task, delayMs) => setTimeout(task, delayMs),
       now: () => Date.now(),

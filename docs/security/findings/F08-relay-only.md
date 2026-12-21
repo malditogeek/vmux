@@ -18,7 +18,7 @@
 - **Remembered** in `localStorage` as `vmux.hideAddress`, like the video quality.
 - **In a running call** each link gets new connection settings and an ICE restart. Switching it off does the same in the other direction.
 - `?relay` still forces it, whatever the switch says.
-- The home screen says "vmux doesn't hide your IP address unless you tell it to." when a relay exists, and the old line when not.
+- The home screen says "vmux doesn't hide your IP address unless you tell it to." once a call in that tab has found a relay, and the old line until then: the home screen does not connect to the server, so it cannot know before.
 
 Not checked, because it needs a real TURN key:
 

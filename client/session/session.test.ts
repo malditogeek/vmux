@@ -27,6 +27,9 @@ type Camera = {
   countCameras: () => Promise<number>
 }
 
+const A_STILL = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7]).buffer
+const stillsCaptured: string[] = []
+
 const liveCameras = (streams: FakeMediaStream[]) => streams.flatMap((stream) => stream.getVideoTracks()).filter((track) => !track.stopped).length
 
 function camera(): Camera {
@@ -87,7 +90,7 @@ describe('session', () => {
   const displays = new Map<string, FakeDisplay>()
   let screenCapture: GetDisplayMedia | 'eachOnTheirOwnDisplay' | 'notInThisBrowser' = 'eachOnTheirOwnDisplay'
 
-  const start = (
+  const offline = (
     identity: Identity,
     videoQuality?: VideoQuality,
     getUserMedia?: () => Promise<MediaStream>,
@@ -108,9 +111,19 @@ describe('session', () => {
       hideAddress: choices.hideAddress,
       countCameras: choices.countsCameras === false ? undefined : () => device.countCameras(),
       videoQuality,
+      captureStill: async (stream) => {
+        stillsCaptured.push(stream.id)
+        return A_STILL
+      },
       schedule: hub.scheduler.schedule,
       now: () => clockMs,
     })
+  }
+
+  const start = (...made: Parameters<typeof offline>) => {
+    const session = offline(...made)
+    session.connect()
+    return session
   }
 
   const startChoosing = async (identity: Identity, addressChoice: { relayOnly?: boolean; hideAddress?: boolean }) => {
@@ -156,6 +169,20 @@ describe('session', () => {
     cameras.clear()
     displays.clear()
     screenCapture = 'eachOnTheirOwnDisplay'
+  })
+
+  it('stays off the server until a call needs it, so a page without a call never pushes a call out of another tab', () => {
+    const session = offline(ana)
+    expect(session.status.value).toBe('offline')
+    expect(hub.isConnected(ana)).toBe(false)
+  })
+
+  it('connects once, however often it is asked', async () => {
+    const session = offline(ana)
+    session.connect()
+    session.connect()
+    await vi.waitFor(() => expect(session.status.value).toBe('online'))
+    expect(hub.socketsOpenedFor(ana)).toBe(1)
   })
 
   it('is connecting until welcomed, then online', async () => {
@@ -736,7 +763,7 @@ describe('session', () => {
       const anaSession = await startOnline(ana)
       await anaSession.startMedia()
       await arriveAtAnas(anaSession, [bob, cleo])
-      expect(anaSession.crowded.value).toBe(false)
+      expect(anaSession.qualityHold.value).toBe('none')
       expect(anaSession.videoQualityInUse.value).toBe('high')
       expect(anasVideoTrack()?.constraints).toBeNull()
     })
@@ -745,9 +772,25 @@ describe('session', () => {
       const anaSession = await startOnline(ana)
       await anaSession.startMedia()
       await arriveAtAnas(anaSession, [bob, cleo, dan])
-      expect(anaSession.crowded.value).toBe(true)
+      expect(anaSession.qualityHold.value).toBe('low')
       expect(anaSession.videoQualityInUse.value).toBe('low')
       await vi.waitFor(() => expect(anasVideoTrack()?.constraints).toEqual(videoConstraints('low')))
+    })
+
+    it('keeps sending stills when I chose them, as they weigh less than low video', async () => {
+      const anaSession = await startOnline(ana, 'stills')
+      await arriveAtAnas(anaSession, [bob, cleo, dan])
+      expect(anaSession.videoQualityInUse.value).toBe('stills')
+    })
+
+    it('sends stills once a seventh person is in the room', async () => {
+      const anaSession = await startOnline(ana, 'high')
+      const more = ['e', 'f'].map((secret) => ({ secret, name: secret.toUpperCase() }))
+      await arriveAtAnas(anaSession, [bob, cleo, dan, ...more])
+      expect(anaSession.qualityHold.value).toBe('low')
+      await arriveAtAnas(anaSession, [{ secret: 'g', name: 'G' }])
+      expect(anaSession.qualityHold.value).toBe('stills')
+      expect(anaSession.videoQualityInUse.value).toBe('stills')
     })
 
     it('remembers the quality I chose', async () => {
@@ -859,6 +902,20 @@ describe('session', () => {
       await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(false))
       await anaSession.startMedia()
       await vi.waitFor(() => expect(bobIsToldAnaShowsHerCamera(bobSession)).toBe(true))
+    })
+
+    it('is stills, with no camera video sent, while I send stills', async () => {
+      const { anaSession, bobSession } = await together()
+      await anaSession.startMedia()
+      anaSession.setVideoQuality('stills')
+      await vi.waitFor(() => expect(personIn(bobSession, ana).showing.value).toMatchObject({ camera: true, stills: true }))
+      const anasMic = cameras.get(ana.secret)?.streams[0]?.getAudioTracks()[0]
+      const anasConnection = network.connections.find((connection) => connection.getSenders().some((sender) => sender.track === anasMic))
+      const anasVideoSenders = () => anasConnection?.getSenders().filter((sender) => sender.track?.kind !== 'audio') ?? []
+      expect(anasVideoSenders().map((sender) => sender.track)).toEqual([null])
+      anaSession.setVideoQuality('low')
+      await vi.waitFor(() => expect(personIn(bobSession, ana).showing.value.stills).toBe(false))
+      expect(anasVideoSenders().map((sender) => sender.track?.kind)).toEqual(['video'])
     })
 
     it('is no camera while my camera is switched off', async () => {
@@ -1021,6 +1078,113 @@ describe('session', () => {
       await anaSession.shareScreen()
       hub.drop(ana)
       expect(anaSession.screen.value).toBe(anasScreen())
+    })
+  })
+
+  describe('stills', () => {
+    beforeEach(() => stillsCaptured.splice(0))
+
+    const together = async (anasQuality: VideoQuality) => {
+      const anaSession = await startOnline(ana, anasQuality)
+      const bobSession = await startOnline(bob)
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      await anaSession.startMedia()
+      return { anaSession, bobSession }
+    }
+
+    const timeForAStill = async () => {
+      const capturedBefore = stillsCaptured.length
+      hub.scheduler.runPending()
+      await vi.waitFor(() => expect(stillsCaptured.length).toBeGreaterThan(capturedBefore))
+    }
+
+    it('sends a still of my camera every 3 seconds while I send stills', async () => {
+      const { bobSession } = await together('stills')
+      await timeForAStill()
+      await vi.waitFor(() => expect(personIn(bobSession, ana).still.value?.type).toBe('image/jpeg'))
+      expect(hub.scheduler.delays).toContain(3000)
+    })
+
+    it('sends a still to someone as soon as they connect, without waiting for the next one', async () => {
+      const anaSession = await startOnline(ana, 'stills')
+      await anaSession.startMedia()
+      anaSession.join(room)
+      const bobSession = await startOnline(bob)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      await vi.waitFor(() => expect(personIn(bobSession, ana).still.value).not.toBeNull())
+    })
+
+    it('captures one still for everyone', async () => {
+      const { anaSession } = await together('stills')
+      const cleoSession = await startOnline({ secret: 'c', name: 'Cleo' })
+      cleoSession.join(room)
+      await meet(anaSession, ana, cleoSession, { secret: 'c', name: 'Cleo' })
+      await vi.waitFor(() => expect(personIn(cleoSession, ana).still.value).not.toBeNull())
+      const capturedOnArrival = stillsCaptured.length
+      await timeForAStill()
+      expect(stillsCaptured).toHaveLength(capturedOnArrival + 1)
+    })
+
+    it('sends none while my camera is off', async () => {
+      const { anaSession } = await together('stills')
+      anaSession.toggleCamera()
+      hub.scheduler.runPending()
+      await Promise.resolve()
+      expect(stillsCaptured).toEqual([])
+    })
+
+    it('tells who is speaking among those who send stills', async () => {
+      const { bobSession } = await together('stills')
+      await vi.waitFor(() => expect(personIn(bobSession, ana).showing.value.stills).toBe(true))
+      await vi.waitFor(() => expect(personIn(bobSession, ana).remoteStream.value).not.toBeNull())
+      network.connections.forEach((connection) => (connection.incomingAudioLevel = 0.3))
+      hub.scheduler.runPending()
+      await vi.waitFor(() => expect(personIn(bobSession, ana).speaking.value).toBe(true))
+      network.connections.forEach((connection) => (connection.incomingAudioLevel = 0))
+      hub.scheduler.runPending()
+      await vi.waitFor(() => expect(personIn(bobSession, ana).speaking.value).toBe(false))
+      expect(hub.scheduler.delays).toContain(500)
+    })
+
+    it('sends none while I send video', async () => {
+      await together('high')
+      hub.scheduler.runPending()
+      await Promise.resolve()
+      expect(stillsCaptured).toEqual([])
+    })
+  })
+
+  describe('statistics of the call', () => {
+    it('reads each connection: its route, its media, its data channel and how it is encrypted', async () => {
+      const anaSession = await startOnline(ana)
+      const bobSession = await startOnline(bob)
+      await anaSession.startMedia()
+      await bobSession.startMedia()
+      anaSession.join(room)
+      bobSession.join(room)
+      await meet(anaSession, ana, bobSession, bob)
+      await vi.waitFor(() => expect(personIn(anaSession, bob).remoteStream.value).not.toBeNull())
+
+      const [bobsLink, ...nobodyElse] = await anaSession.callStats()
+      expect(nobodyElse).toEqual([])
+      expect(bobsLink?.person.id).toBe(hub.idOf(bob))
+      expect(bobsLink?.stats.route).toMatchObject({ relayed: false })
+      expect(bobsLink?.stats.encryption?.dtls).toBe('DTLS 1.2')
+      expect(bobsLink?.stats.channels.map((channel) => channel.label)).toEqual(['vmux', 'vmux-stills'])
+      expect(bobsLink?.stats.media.map(({ direction, kind }) => `${direction} ${kind}`).sort()).toEqual([
+        'receiving audio',
+        'receiving video',
+        'sending audio',
+        'sending video',
+      ])
+    })
+
+    it('has nothing to read while I am alone', async () => {
+      const anaSession = await startOnline(ana)
+      expect(await anaSession.callStats()).toEqual([])
     })
   })
 

@@ -18,6 +18,7 @@ export function RoomScreen({ session, roomName, link, copyText, meter, started, 
   const [joined, setJoined] = useState(started)
 
   useEffect(() => {
+    session.connect()
     void session.startMedia()
     if (started) session.join(roomName)
     return () => session.leave()

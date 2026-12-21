@@ -19,6 +19,11 @@ describe('dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('needs no tooltip on its close button', () => {
+    renderDialog()
+    expect(screen.getByRole('button', { name: 'Close' }).hasAttribute('data-tip')).toBe(false)
+  })
+
   it('closes on Escape', () => {
     const onClose = renderDialog()
     fireEvent.keyDown(document, { key: 'Escape' })

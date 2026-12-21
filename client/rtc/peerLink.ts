@@ -1,7 +1,10 @@
 import type { IceServer, SignalPayload } from '../../shared/messages.ts'
 import { isSafetyMessage, parsePeerMessage, type PeerMessage, type RoomMessage, type SafetyMessage } from '../../shared/peerMessages.ts'
+import { readStill, type Still } from '../../shared/still.ts'
 import { Emitter } from '../events/emitter.ts'
+import { readLinkStats, statisticsOf, type LinkStats } from './callStats.ts'
 import { certificateNamedIn, connectionFingerprints } from './fingerprint.ts'
+import { withOpusDtx } from './opusDtx.ts'
 import { beginSafetyExchange, continueSafetyExchange, randomNonce, SAFETY_CHECK_FAILED, type SafetyExchange, type SafetyStep } from './safetyExchange.ts'
 
 export type RtcFactory = (config: RTCConfiguration) => RTCPeerConnection
@@ -19,6 +22,7 @@ type PeerLinkEvents = {
   open: []
   message: [RoomMessage]
   remoteStream: [MediaStream]
+  still: [Still]
   safetyCode: [string]
   safetyCheckFailed: []
   reachable: [boolean]
@@ -26,6 +30,9 @@ type PeerLinkEvents = {
 }
 
 const CHANNEL_LABEL = 'vmux'
+const STILLS_LABEL = 'vmux-stills'
+const STILLS_CHANNEL_ID = 100
+const STILLS_CHANNEL: RTCDataChannelInit = { ordered: false, maxRetransmits: 0, negotiated: true, id: STILLS_CHANNEL_ID }
 type MediaKind = 'audio' | 'video'
 
 export class PeerLink {
@@ -35,10 +42,12 @@ export class PeerLink {
   private readonly videoCodecs: RTCRtpCodec[]
   private readonly events = new Emitter<PeerLinkEvents>()
   private channel: RTCDataChannel | null = null
+  private stillsChannel: RTCDataChannel | null = null
   private latestRemoteStream: MediaStream | null = null
   private readonly sendersByKind = new Map<string, RTCRtpSender>()
   private localMedia: MediaStream | null = null
   private screenSender: RTCRtpSender | null = null
+  private sendsCamera = true
   private makingOffer = false
   private ignoreOffer = false
   private settingRemoteAnswer = false
@@ -62,6 +71,7 @@ export class PeerLink {
     this.connection.ondatachannel = ({ channel }) => this.adopt(channel)
     this.connection.ontrack = ({ streams }) => this.receiveStream(streams[0])
     this.connection.onconnectionstatechange = () => this.followConnection()
+    this.adoptStills(this.connection.createDataChannel(STILLS_LABEL, STILLS_CHANNEL))
     if (!this.polite) this.adopt(this.connection.createDataChannel(CHANNEL_LABEL))
   }
 
@@ -86,11 +96,28 @@ export class PeerLink {
     return this.latestRemoteStream
   }
 
+  sendStill(bytes: ArrayBuffer): boolean {
+    const channel = this.stillsChannel
+    if (channel?.readyState !== 'open' || channel.bufferedAmount > 0) return false
+    channel.send(bytes)
+    return true
+  }
+
+  async readStats(): Promise<LinkStats> {
+    return readLinkStats(await statisticsOf(this.connection))
+  }
+
   setLocalMedia(stream: MediaStream | null): void {
     this.localMedia = stream
     if (this.ended) return
     this.sendTrack('audio', trackOf(stream, 'audio'))
     this.sendTrack('video', trackOf(stream, 'video'))
+  }
+
+  setSendsCamera(sends: boolean): void {
+    this.sendsCamera = sends
+    if (this.ended) return
+    this.sendTrack('video', trackOf(this.localMedia, 'video'))
   }
 
   setScreen(screen: MediaStream | null): void {
@@ -109,12 +136,14 @@ export class PeerLink {
   }
 
   close(): void {
+    this.stillsChannel?.close()
     this.channel?.close()
     this.connection.close()
     this.end()
   }
 
-  private sendTrack(kind: MediaKind, track: MediaStreamTrack | null): void {
+  private sendTrack(kind: MediaKind, available: MediaStreamTrack | null): void {
+    const track = kind === 'video' && !this.sendsCamera ? null : available
     const sender = this.sendersByKind.get(kind)
     if (sender) {
       void sender.replaceTrack(track)
@@ -170,7 +199,7 @@ export class PeerLink {
     this.ignoreOffer = !this.polite && offerCollision
     if (this.ignoreOffer) return
     this.settingRemoteAnswer = description.type === 'answer'
-    await this.connection.setRemoteDescription(description)
+    await this.connection.setRemoteDescription({ type: description.type, sdp: withOpusDtx(description.sdp ?? '') })
     this.settingRemoteAnswer = false
     if (description.type === 'offer') {
       await this.connection.setLocalDescription()
@@ -207,6 +236,17 @@ export class PeerLink {
     if (!candidate) return
     const { sdpMid, sdpMLineIndex } = candidate
     this.sendSignal({ kind: 'candidate', candidate: { candidate: candidate.candidate, sdpMid, sdpMLineIndex } })
+  }
+
+  private adoptStills(channel: RTCDataChannel): void {
+    this.stillsChannel = channel
+    channel.binaryType = 'arraybuffer'
+    channel.onmessage = ({ data }) => this.receiveStill(data)
+  }
+
+  private receiveStill(data: unknown): void {
+    const still = data instanceof ArrayBuffer ? readStill(data) : null
+    if (still) this.events.emit('still', still)
   }
 
   private adopt(channel: RTCDataChannel): void {

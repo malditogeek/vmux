@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectVideoPlaying, personNamed, policyViolationsSoFar, rename, screenshot } from './people.ts'
+import { expectVideoPlaying, personNamed, policyViolationsSoFar, rename, safetyCodeInAbout, screenshot } from './people.ts'
 
 const CHAT_ID = /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/
 
@@ -39,10 +39,10 @@ test('one person starts a video chat and another joins it by ID through the lobb
   await expectVideoPlaying(ana, "Bob's video")
   await expectVideoPlaying(bob, "Ana's video")
 
-  const bobTileAtAna = ana.getByRole('region', { name: 'Bob' }).locator('.safety-code strong')
-  const anaTileAtBob = bob.getByRole('region', { name: 'Ana' }).locator('.safety-code strong')
-  await expect(bobTileAtAna).toHaveText(/^\d{4} \d{4} \d{4}$/)
-  await expect(anaTileAtBob).toHaveText((await bobTileAtAna.textContent()) ?? '')
+  await expect(ana.getByRole('region', { name: 'Bob' })).not.toContainText(/\d{4} \d{4} \d{4}/)
+  const codeOfBobAtAna = await safetyCodeInAbout(ana, 'Bob')
+  expect(codeOfBobAtAna).toMatch(/^\(safety code: \d{4} \d{4} \d{4}\)$/)
+  expect(await safetyCodeInAbout(bob, 'Ana')).toBe(codeOfBobAtAna)
 
   await bob.getByRole('button', { name: 'Chat' }).click()
   await bob.getByLabel('Message').fill('hello room')
@@ -77,6 +77,16 @@ test('one person starts a video chat and another joins it by ID through the lobb
   await expect(bob.getByRole('region', { name: 'Ana (screen)' })).toBeHidden()
   await expectVideoPlaying(bob, "Ana's video")
 
+  await bob.getByRole('button', { name: 'About vmux' }).click()
+  const callAtBob = bob.getByRole('region', { name: 'This call' })
+  await expect(callAtBob.getByText('Data channels').locator('xpath=following-sibling::dd[1]')).toHaveText('2')
+  await expect(callAtBob.getByText('Video streams').locator('xpath=following-sibling::dd[1]')).toHaveText('1 out, 1 in')
+  await callAtBob.getByRole('region', { name: 'Ana' }).getByText('More').click()
+  await expect(callAtBob.getByRole('region', { name: 'Ana' }).getByText('Video in').locator('xpath=following-sibling::dd[1]')).toHaveText(/^\w+ · \d+×\d+/)
+  await expect(callAtBob.getByRole('region', { name: 'Ana' }).getByText(/DTLS 1\.[23]/)).toBeVisible()
+  await screenshot(bob, testInfo, 'bob-about-the-call')
+  await bob.getByRole('button', { name: 'Close' }).click()
+
   await bob.getByRole('button', { name: 'Leave' }).click()
   await expect(bob.getByRole('button', { name: 'Start video call' })).toBeVisible()
   await expect(ana.getByRole('region', { name: 'Bob' })).toBeHidden()
@@ -103,6 +113,40 @@ test('someone who opens a link waits in the lobby until they join', async ({ bro
   await expect(bob.getByRole('button', { name: 'Camera' })).toHaveAttribute('aria-pressed', 'false')
   await expect(bob.getByRole('region', { name: 'You' })).toContainText('Camera off')
   await expect(ana.getByRole('region').filter({ hasNot: ana.getByRole('button', { name: /^Edit name/ }) })).toContainText('Camera off')
+
+  await ana.context().close()
+  await bob.context().close()
+})
+
+test('someone on stills is seen as a photo every few seconds and still heard', async ({ browser }, testInfo) => {
+  const ana = await personNamed(browser, 'ana', testInfo)
+  const bob = await personNamed(browser, 'bob', testInfo)
+
+  await ana.goto('/')
+  await ana.getByRole('button', { name: 'Start video call' }).click()
+  await expectVideoPlaying(ana, 'Your video')
+  await rename(ana, 'Ana')
+
+  await bob.goto(ana.url())
+  await expectVideoPlaying(bob, 'Your video')
+  await rename(bob, 'Bob')
+  await bob.getByRole('radio', { name: 'Stills, one photo every 3 seconds' }).click()
+  await bob.getByRole('button', { name: 'Join' }).click()
+  await expectVideoPlaying(bob, 'Your video')
+
+  const bobAtAna = ana.getByRole('region', { name: 'Bob' })
+  await expect(bobAtAna.getByRole('img', { name: "Bob's stills" })).toBeVisible()
+  await expect(bobAtAna.locator('audio')).toHaveCount(1)
+  await expect(bobAtAna.locator('video')).toHaveCount(0)
+  await expect.poll(() => bobAtAna.locator('canvas.front').evaluate((canvas: HTMLCanvasElement) => canvas.height)).toBeGreaterThan(180)
+  const nameOnTop = () =>
+    bobAtAna.locator('footer .name').evaluate((name) => {
+      const { left, top, width, height } = name.getBoundingClientRect()
+      return name.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+    })
+  await expect.poll(nameOnTop).toBe(true)
+  await expectVideoPlaying(bob, "Ana's video")
+  await screenshot(ana, testInfo, 'ana-sees-bob-in-stills')
 
   await ana.context().close()
   await bob.context().close()

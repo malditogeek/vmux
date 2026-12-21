@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from 'node:path'
 import { isRoomPath, NEW_ROOM_PATH } from '../shared/roomName.ts'
 import { answerNewRoom } from './newRoom.ts'
-import { NOT_FOUND_PAGE, ROOM_PAGE } from './pages.ts'
+import { FAQ_PATH } from '../shared/site.ts'
+import { FAQ_PAGE, NOT_FOUND_PAGE, ROOM_PAGE } from './pages.ts'
 import { PAGE_SECURITY_HEADERS } from './securityHeaders.ts'
 import { contentTypeOf, pathOf, resolveStaticPath } from './staticFiles.ts'
 
@@ -14,6 +15,7 @@ export function createHttpServer(distDir: string): Server {
     if (request.method !== 'GET' && request.method !== 'HEAD') return respond(response, 405)
     const file = resolveStaticPath(distDir, path)
     if (file && isFile(file)) return sendFile(response, file, 200)
+    if (path === FAQ_PATH) return sendFile(response, join(distDir, FAQ_PAGE), 200)
     if (isRoomPath(path)) return sendFile(response, join(distDir, ROOM_PAGE), 200)
     sendFile(response, join(distDir, NOT_FOUND_PAGE), 404)
   })

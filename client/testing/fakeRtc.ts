@@ -75,18 +75,24 @@ export function fakeTrack(id: string, kind: 'audio' | 'video', facingMode?: stri
 
 export class FakeDataChannel {
   readonly label: string
+  readonly options: RTCDataChannelInit
   readyState: 'connecting' | 'open' | 'closed' = 'connecting'
+  binaryType: BinaryType = 'blob'
+  bufferedAmount = 0
   onopen: (() => void) | null = null
-  onmessage: ((event: { data: string }) => void) | null = null
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null
   onclose: (() => void) | null = null
   partner: FakeDataChannel | null = null
+  readonly sent: Array<string | ArrayBuffer> = []
 
-  constructor(label: string) {
+  constructor(label: string, options: RTCDataChannelInit = {}) {
     this.label = label
+    this.options = options
   }
 
-  send(data: string): void {
+  send(data: string | ArrayBuffer): void {
     if (this.readyState !== 'open') throw new Error('InvalidStateError: channel is not open')
+    this.sent.push(data)
     const partner = this.partner
     queueMicrotask(() => partner?.onmessage?.({ data }))
   }
@@ -115,8 +121,10 @@ export class FakePeerConnection {
   readonly addedCandidates: unknown[] = []
   certificateSeen: string | null = null
   refusesCodecPreferences = false
+  incomingAudioLevel = 0
   private readonly network: FakeRtcNetwork
   private readonly unpairedChannels: FakeDataChannel[] = []
+  private readonly agreedChannels: FakeDataChannel[] = []
   readonly pairedChannels: FakeDataChannel[] = []
   private readonly senders: FakeSender[] = []
   private readonly transceivers: FakeTransceiver[] = []
@@ -133,9 +141,10 @@ export class FakePeerConnection {
     this.config = config
   }
 
-  createDataChannel(label: string): FakeDataChannel {
-    const channel = new FakeDataChannel(label)
-    this.unpairedChannels.push(channel)
+  createDataChannel(label: string, options?: RTCDataChannelInit): FakeDataChannel {
+    const channel = new FakeDataChannel(label, options)
+    if (options?.negotiated) this.agreedChannels.push(channel)
+    else this.unpairedChannels.push(channel)
     this.markNegotiationNeeded()
     return channel
   }
@@ -232,11 +241,39 @@ export class FakePeerConnection {
     await tick()
     const remoteFingerprint = this.certificateSeen ?? this.partner?.fingerprint
     if (!remoteFingerprint) return new Map()
-    return new Map<string, unknown>([
-      ['T01', { id: 'T01', type: 'transport', localCertificateId: 'CFlocal', remoteCertificateId: 'CFremote' }],
-      ['CFlocal', { id: 'CFlocal', type: 'certificate', fingerprintAlgorithm: 'sha-256', fingerprint: this.fingerprint }],
-      ['CFremote', { id: 'CFremote', type: 'certificate', fingerprintAlgorithm: 'sha-256', fingerprint: remoteFingerprint }],
-    ])
+    const entries: { id: string; [field: string]: unknown }[] = [
+      {
+        id: 'T01',
+        type: 'transport',
+        localCertificateId: 'CFlocal',
+        remoteCertificateId: 'CFremote',
+        selectedCandidatePairId: 'CP01',
+        tlsVersion: 'FEFD',
+        dtlsCipher: 'TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256',
+        srtpCipher: 'AES_CM_128_HMAC_SHA1_80',
+        dtlsRole: 'client',
+      },
+      { id: 'CFlocal', type: 'certificate', fingerprintAlgorithm: 'sha-256', fingerprint: this.fingerprint },
+      { id: 'CFremote', type: 'certificate', fingerprintAlgorithm: 'sha-256', fingerprint: remoteFingerprint },
+      ...this.routeStats(),
+      ...this.pairedChannels.map((channel, index) => ({ id: `D${index}`, type: 'data-channel', label: channel.label, state: channel.readyState })),
+      ...this.senders
+        .filter((sender) => sender.track)
+        .map((sender, index) => ({ id: `OT${index}`, type: 'outbound-rtp', kind: sender.track?.kind, active: true })),
+      ...[...this.remoteStreams.values()]
+        .flatMap((stream) => stream.getTracks())
+        .map((track, index) => ({ id: `IT${index}`, type: 'inbound-rtp', kind: track.kind, audioLevel: track.kind === 'audio' ? this.incomingAudioLevel : undefined })),
+    ]
+    return new Map(entries.map((entry) => [entry.id, entry]))
+  }
+
+  private routeStats(): { id: string; [field: string]: unknown }[] {
+    const candidateType = this.config.iceTransportPolicy === 'relay' ? 'relay' : 'host'
+    return [
+      { id: 'CP01', type: 'candidate-pair', localCandidateId: 'L01', remoteCandidateId: 'R01', state: 'succeeded', nominated: true },
+      { id: 'L01', type: 'local-candidate', candidateType, protocol: 'udp' },
+      { id: 'R01', type: 'remote-candidate', candidateType, protocol: 'udp' },
+    ]
   }
 
   close(): void {
@@ -294,9 +331,28 @@ export class FakePeerConnection {
     return this.config.iceTransportPolicy !== 'relay' || (this.config.iceServers ?? []).some(isRelay)
   }
 
+  openAgreedChannelsWith(partner: FakePeerConnection): void {
+    for (const channel of [...this.agreedChannels]) {
+      const counterpart = partner.agreedChannels.find((candidate) => candidate.options.id === channel.options.id)
+      if (!counterpart) continue
+      this.agreedChannels.splice(this.agreedChannels.indexOf(channel), 1)
+      partner.agreedChannels.splice(partner.agreedChannels.indexOf(counterpart), 1)
+      channel.partner = counterpart
+      counterpart.partner = channel
+      this.pairedChannels.push(channel)
+      partner.pairedChannels.push(counterpart)
+      channel.readyState = 'open'
+      counterpart.readyState = 'open'
+      queueMicrotask(() => {
+        channel.onopen?.()
+        counterpart.onopen?.()
+      })
+    }
+  }
+
   openChannelsWith(partner: FakePeerConnection): void {
     for (const channel of this.unpairedChannels.splice(0)) {
-      const counterpart = new FakeDataChannel(channel.label)
+      const counterpart = new FakeDataChannel(channel.label, channel.options)
       channel.partner = counterpart
       counterpart.partner = channel
       this.pairedChannels.push(channel)
@@ -364,6 +420,7 @@ export class FakeRtcNetwork {
     partner.pairWith(connection)
     connection.openChannelsWith(partner)
     partner.openChannelsWith(connection)
+    connection.openAgreedChannelsWith(partner)
   }
 }
 

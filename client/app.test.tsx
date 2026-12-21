@@ -27,7 +27,7 @@ function environment(storage = new FakeStorage(), installOffer: InstallOffer | n
     createSession: (identity, videoQuality, hideAddress) => {
       startedWith.push(videoQuality)
       startedHidingAddress.push(hideAddress)
-      return fixture.sessionFor(identity)
+      return fixture.offlineSessionFor(identity)
     },
   }
   return { env, fixture, storage, startedWith, startedHidingAddress }
@@ -63,6 +63,17 @@ describe('app', () => {
     await waitFor(() => expect(location.pathname).toBe(`/room/${NEW_ROOM}`))
     await waitFor(() => expect(fixture.hub.roomOf(ana)).toBe(NEW_ROOM))
     expect(screen.getByRole('heading', { name: NEW_ROOM })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()
+  })
+
+  it('opens the questions and answers from the home screen, and starts a call from there in one click', async () => {
+    const { env, fixture } = returning()
+    render(<App env={env} />)
+    fireEvent.click(screen.getByRole('link', { name: 'FAQ' }))
+    await waitFor(() => expect(location.pathname).toBe('/faq'))
+    expect(screen.getByRole('heading', { level: 2, name: 'How it works' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Start video call' }))
+    await waitFor(() => expect(fixture.hub.roomOf(ana)).toBe(NEW_ROOM))
     expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()
   })
 
@@ -144,17 +155,37 @@ describe('app', () => {
     expect(neverChosen.startedHidingAddress).toEqual([false])
   })
 
-  it('tells people on the home screen that they can hide their address, when the server has a relay', async () => {
+  it.each([['/'], ['/faq']])('keeps %s off the server, so opening it never pushes a call out of another tab', async (page) => {
+    history.replaceState(null, '', page)
+    const { env, fixture } = returning()
+    render(<App env={env} />)
+    await screen.findByRole('button', { name: 'Start video call' })
+    expect(fixture.hub.isConnected(ana)).toBe(false)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('connects when a call page opens', async () => {
+    history.replaceState(null, '', `/room/${NEW_ROOM}`)
+    const { env, fixture } = returning()
+    render(<App env={env} />)
+    await waitFor(() => expect(fixture.hub.isConnected(ana)).toBe(true))
+  })
+
+  it('tells people on the home screen that they can hide their address, once a call has found the server has a relay', async () => {
     const { env, fixture } = returning()
     fixture.hub.iceServers = [{ urls: ['turn:relay.example:3478'], username: 'u', credential: 'c' }]
     render(<App env={env} />)
+    expect(screen.getByText(/doesn't hide your IP address\./)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Start video call' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }))
     await waitFor(() => expect(screen.getByText(/doesn't hide your IP address unless you tell it to/)).toBeTruthy())
   })
 
   it('stops when vmux is opened in another tab', async () => {
     const { env, fixture } = returning()
     render(<App env={env} />)
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Start video call' }))
+    await screen.findByRole('button', { name: 'Leave' })
     fixture.hub.send(ana, { type: 'replaced' })
     await waitFor(() => expect(screen.getByText('vmux is open in another tab.')).toBeTruthy())
   })
@@ -176,6 +207,7 @@ describe('app', () => {
   })
 
   it('tells people it is reconnecting while signaling is down', async () => {
+    history.replaceState(null, '', `/room/${NEW_ROOM}`)
     const { env, fixture } = returning()
     render(<App env={env} />)
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
@@ -191,7 +223,8 @@ describe('app', () => {
     await waitFor(() => expect(JSON.parse(storage.getItem('vmux.identity') ?? '{}')).toEqual(ana))
   })
 
-  it('says it is connecting until the server answers', () => {
+  it('says on a call page that it is connecting until the server answers', () => {
+    history.replaceState(null, '', `/room/${NEW_ROOM}`)
     const { env } = returning()
     render(<App env={env} />)
     expect(screen.getByRole('status').textContent).toBe('Connecting…')

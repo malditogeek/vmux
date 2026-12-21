@@ -1,16 +1,19 @@
 import { isOneOf } from '../../shared/untrustedJson.ts'
 
-export const VIDEO_QUALITIES = ['low', 'standard', 'high'] as const
+export const VIDEO_QUALITIES = ['stills', 'low', 'standard', 'high'] as const
 
 export type VideoQuality = (typeof VIDEO_QUALITIES)[number]
 
 export const DEFAULT_VIDEO_QUALITY: VideoQuality = 'high'
 
-export const CROWD_SIZE = 4
+export type QualityHold = 'none' | 'low' | 'stills'
 
-export const CROWD_VIDEO_QUALITY: VideoQuality = 'low'
+export const LOW_CROWD_SIZE = 4
+
+export const STILLS_CROWD_SIZE = 7
 
 export const VIDEO_SIZES: Record<VideoQuality, { width: number; height: number; frameRate: number }> = {
+  stills: { width: 640, height: 360, frameRate: 15 },
   low: { width: 640, height: 360, frameRate: 15 },
   standard: { width: 1280, height: 720, frameRate: 30 },
   high: { width: 1920, height: 1080, frameRate: 30 },
@@ -23,8 +26,19 @@ export function videoConstraints(quality: VideoQuality): MediaTrackConstraints {
   return { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: frameRate } }
 }
 
-export function isCrowd(peopleInRoom: number): boolean {
-  return peopleInRoom >= CROWD_SIZE
+export function holdFor(peopleInRoom: number): QualityHold {
+  if (peopleInRoom >= STILLS_CROWD_SIZE) return 'stills'
+  return peopleInRoom >= LOW_CROWD_SIZE ? 'low' : 'none'
+}
+
+export function qualityInUse(chosen: VideoQuality, hold: QualityHold): VideoQuality {
+  if (hold === 'none' || chosen === 'stills') return chosen
+  return hold
+}
+
+export function canPickUnder(choice: VideoQuality, hold: QualityHold): boolean {
+  if (hold === 'none') return true
+  return hold === 'low' && (choice === 'low' || choice === 'stills')
 }
 
 export function loadVideoQuality(storage: Storage): VideoQuality {

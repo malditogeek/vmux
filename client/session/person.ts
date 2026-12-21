@@ -17,12 +17,14 @@ export type Person = {
   remoteStream: ReadonlySignal<MediaStream | null>
   screen: ReadonlySignal<MediaStream | null>
   safetyCheck: Signal<SafetyCheck>
+  still: Signal<Blob | null>
+  speaking: Signal<boolean>
 }
 
 export const NAME_NOT_KNOWN_YET = '····'
 export const SCREENS_REMEMBERED = 16
 
-const SHOWN_UNTIL_THEY_SAY: Showing = { camera: true, screen: null }
+const SHOWN_UNTIL_THEY_SAY: Showing = { camera: true, stills: false, screen: null }
 
 export function createPerson(id: PersonId): Person {
   const streams = signal<MediaStream[]>([])
@@ -39,6 +41,8 @@ export function createPerson(id: PersonId): Person {
     remoteStream: computed(() => streams.value.find((stream) => !screensSoFar.value.includes(stream.id)) ?? null),
     screen: computed(() => streams.value.find((stream) => stream.id === showing.value.screen) ?? null),
     safetyCheck: signal<SafetyCheck>({ outcome: 'pending' }),
+    still: signal<Blob | null>(null),
+    speaking: signal(false),
   }
 }
 

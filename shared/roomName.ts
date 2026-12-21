@@ -1,6 +1,6 @@
 import { readableCode, UNAMBIGUOUS_CHARACTERS } from './readableCode.ts'
 
-export const ROOM_CAPACITY = 6
+export const ROOM_CAPACITY = 12
 
 const GROUPS = 3
 const GROUP_LENGTH = 4

@@ -9,11 +9,12 @@ import { HideAddressSwitch } from '../components/HideAddressSwitch.tsx'
 import { IconButton } from '../components/IconButton.tsx'
 import { OwnTile } from '../components/OwnTile.tsx'
 import { QualityPicker } from '../components/QualityPicker.tsx'
+import { SAFETY_CHECK_FAILED } from '../components/safetyCheckText.ts'
 import { ScreenTile } from '../components/ScreenTile.tsx'
 import { useSpotlight, type Enlarge } from '../components/spotlight.ts'
 import { ShareScreenButton } from '../components/ShareScreenButton.tsx'
 import { VideoTile } from '../components/VideoTile.tsx'
-import { NAME_NOT_KNOWN_YET, type Person, type SafetyCheck } from '../session/person.ts'
+import { NAME_NOT_KNOWN_YET, type Person } from '../session/person.ts'
 import type { Session } from '../session/session.ts'
 import { placeTiles, type TilePlace } from '../components/tilePlaces.ts'
 
@@ -48,12 +49,12 @@ export function Room({ session, roomName, link, copyText, onLeave }: RoomProps) 
       {open === 'chat' && <ChatPanel lines={lines} onSend={(text) => session.broadcastChat(text)} onRead={() => setLinesSeen(linesSoFar)} />}
       {open === 'quality' && (
         <div class="quality-panel">
-          <QualityPicker quality={session.videoQualityInUse.value} crowded={session.crowded.value} onPick={(quality) => session.setVideoQuality(quality)} />
+          <QualityPicker quality={session.videoQualityInUse.value} hold={session.qualityHold.value} onPick={(quality) => session.setVideoQuality(quality)} />
           {session.canHideAddress.value && <HideAddressSwitch on={session.hidesAddress.value} onSwitch={(hide) => session.setHideAddress(hide)} />}
         </div>
       )}
       <footer class="call-bar" role="group" aria-label="Room">
-        <AboutLogo />
+        <AboutLogo session={session} />
         <h1 class="value">{roomName}</h1>
         <CopyButton text={link} label="Copy link" copyText={copyText} />
         {alone && <p class="waiting">Share the link.</p>}
@@ -104,30 +105,29 @@ function screenTile(name: string, owner: string, screen: MediaStream, videoLabel
 function PersonTile({ person, place, enlarge }: { person: Person; place: TilePlace | undefined; enlarge: Enlarge | undefined }) {
   const name = person.name.value ?? NAME_NOT_KNOWN_YET
   const reachable = person.reachable.value
+  const showing = person.showing.value
+  const stills = reachable && showing.camera && showing.stills ? { still: person.still.value, speaking: person.speaking.value } : undefined
   return (
     <VideoTile
       name={name}
       stream={reachable ? person.remoteStream.value : null}
-      cameraOff={reachable && !person.showing.value.camera}
+      cameraOff={reachable && !showing.camera}
+      stills={stills}
       trouble={reachable ? undefined : `Can't reach ${person.name.value ?? THEM}`}
       videoLabel={`${name}'s video`}
       place={place}
       enlarge={enlarge}
     >
-      <span class="safety-code">
-        <strong>{safetyCheckText(person.safetyCheck.value)}</strong>
-      </span>
+      {person.safetyCheck.value.outcome === 'failed' && (
+        <span class="safety-failed">
+          <strong>{SAFETY_CHECK_FAILED}</strong>
+        </span>
+      )}
     </VideoTile>
   )
-}
-
-function safetyCheckText(check: SafetyCheck): string {
-  if (check.outcome === 'agreed') return check.code
-  return check.outcome === 'failed' ? 'Safety check failed' : SAFETY_CODE_NOT_KNOWN_YET
 }
 
 const SOMEONE = 'Someone'
 const THEM = 'them'
 const MY_TILE = 'me'
 const MY_SCREEN = 'my-screen'
-const SAFETY_CODE_NOT_KNOWN_YET = '···· ···· ····'

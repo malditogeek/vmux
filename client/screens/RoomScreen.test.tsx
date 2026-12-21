@@ -253,13 +253,61 @@ describe('room', () => {
     ])
   })
 
-  it('shows what vmux is from the logo', () => {
+  it('points from the about box to the FAQ and the source, nothing more, in a new tab so the call goes on', () => {
     renderRoom(createFixture().sessionFor(ana))
     fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
-    const about = screen.getByRole('dialog', { name: 'About' })
-    expect(about.textContent).toContain('Read the safety code out loud. If both screens match, nobody is listening in.')
+    const about = within(screen.getByRole('dialog', { name: 'About' }))
+    const links = about.getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['FAQ', '/faq'],
+      ['Open source', 'https://github.com/malditogeek/vmux'],
+    ])
+    for (const link of links) expect(link.getAttribute('target')).toBe('_blank')
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog', { name: 'About' })).toBeNull()
+  })
+
+  it('says in the about box that nobody else is in the call yet', async () => {
+    renderRoom(createFixture().sessionFor(ana))
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    expect(await screen.findByText('Nobody else is here yet.')).toBeTruthy()
+  })
+
+  it('shows in the about box how the call goes: its connections, streams, channels and encryption', async () => {
+    const { anaSession, bobSession } = await roomWithBob()
+    await anaSession.startMedia()
+    await bobSession.startMedia()
+    await waitFor(() => expect(anaSession.people.value[0]?.remoteStream.value?.getVideoTracks()).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    const call = within(await screen.findByRole('region', { name: 'This call' }))
+    await waitFor(() => expect(call.getByText('Connections').nextElementSibling?.textContent).toBe('1 · 1 direct, 0 relayed'))
+    expect(call.getByText('Audio streams').nextElementSibling?.textContent).toBe('1 out, 1 in')
+    expect(call.getByText('Video streams').nextElementSibling?.textContent).toBe('1 out, 1 in')
+    expect(call.getByText('Data channels').nextElementSibling?.textContent).toBe('2')
+    expect(call.getAllByText('Sent / received')[0]?.nextElementSibling?.textContent).toMatch(/^[\d.]+ \w?B \/ [\d.]+ \w?B$/)
+    expect(call.getByRole('img', { name: '2 people, each connected to everyone else' })).toBeTruthy()
+    expect(call.getByRole('img', { name: /^Sent and received over the last minute/ })).toBeTruthy()
+    const withBob = within(call.getByRole('region', { name: 'Bob' }))
+    expect(withBob.getByText('Route').nextElementSibling?.textContent).toMatch(/^Direct · host ↔ host · UDP/)
+    expect(withBob.getByText('Route').closest('details')).toBeNull()
+    expect(withBob.getByText('Encryption').nextElementSibling?.textContent).toContain('DTLS 1.2')
+    expect(withBob.getByText('Channel vmux').nextElementSibling?.textContent).toMatch(/^open · /)
+    expect(withBob.getByText('Channel vmux-stills').nextElementSibling?.textContent).toMatch(/^open · /)
+    expect(withBob.getByText('Video in').parentElement).toBe(withBob.getByText('Encryption').parentElement)
+    expect(withBob.queryByRole('table')).toBeNull()
+  })
+
+  it('keeps all but the route of each person folded away in the about box', async () => {
+    await roomWithBob()
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    const call = within(await screen.findByRole('region', { name: 'This call' }))
+    const withBob = within(await call.findByRole('region', { name: 'Bob' }))
+    const fold = withBob.getByText('Encryption').closest('details')
+    expect(fold?.open).toBe(false)
+    expect(withBob.getByText('Channel vmux').closest('details')).toBe(fold)
+    expect(withBob.getByText('Sent / received').closest('details')).toBe(fold)
+    fireEvent.click(withBob.getByText('More'))
+    expect(fold?.open).toBe(true)
   })
 
   it('fills the stage with my video while I am alone', () => {
@@ -318,27 +366,57 @@ describe('room', () => {
     expect(fixture.hub.roomOf(ana)).toBeNull()
   })
 
-  it('shows a tile for each person with their name and safety code', async () => {
-    await roomWithBob()
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' })).toBeTruthy())
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' }).textContent).toMatch(/\d{4} \d{4} \d{4}/))
+  it('shows a tile for each person with their name, and keeps the safety code off it', async () => {
+    const { anaSession } = await roomWithBob()
+    await waitFor(() => expect(anaSession.people.value[0]?.safetyCheck.value.outcome).toBe('agreed'))
+    expect(screen.getByRole('region', { name: 'Bob' }).textContent).toContain('Bob')
+    expect(screen.getByRole('region', { name: 'Bob' }).textContent).not.toMatch(/\d{4} \d{4} \d{4}/)
     expect(screen.queryByText('Share the link.')).toBeNull()
   })
 
-  it('shows a placeholder on the tile until the safety check is done', async () => {
+  it('shows the safety code next to each name in the about box', async () => {
+    await roomWithBob()
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    const call = within(await screen.findByRole('region', { name: 'This call' }))
+    await waitFor(() => expect(call.getByRole('heading', { level: 4 }).textContent).toMatch(/^Bob \(safety code: \d{4} \d{4} \d{4}\)$/))
+    const answer = within(call.getByRole('heading', { level: 4 })).getByRole('link', { name: 'safety code' })
+    expect(answer.getAttribute('href')).toBe('/faq#safety-code')
+    expect(answer.getAttribute('target')).toBe('_blank')
+  })
+
+  it('shows stills and plays the sound of someone who sends stills, and borders their tile while they speak', async () => {
+    const { fixture, bobSession } = await roomWithBob()
+    await bobSession.startMedia()
+    bobSession.setVideoQuality('stills')
+    const bobsTile = await screen.findByRole('region', { name: 'Bob' })
+    await waitFor(() => expect(within(bobsTile).getByRole('img', { name: "Bob's stills" })).toBeTruthy())
+    expect(bobsTile.querySelector('video')).toBeNull()
+    expect(bobsTile.querySelector('audio')).not.toBeNull()
+    expect(bobsTile.hasAttribute('data-speaking')).toBe(false)
+    fixture.network.connections.forEach((connection) => (connection.incomingAudioLevel = 0.4))
+    fixture.hub.scheduler.runPending()
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' }).hasAttribute('data-speaking')).toBe(true))
+    expect(within(screen.getByRole('region', { name: 'Bob' })).queryByText('Speaking')).toBeNull()
+  })
+
+  it('shows a placeholder in the about box until the safety check is done', async () => {
     const { anaSession } = await roomWithBob()
     const bobAtAna = anaSession.people.value[0]
     if (!bobAtAna) throw new Error('Bob is not present')
     bobAtAna.safetyCheck.value = { outcome: 'pending' }
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' }).textContent).toContain('···· ···· ····'))
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    const call = within(await screen.findByRole('region', { name: 'This call' }))
+    await waitFor(() => expect(call.getByRole('heading', { level: 4 }).textContent).toBe('Bob (safety code: ···· ···· ····)'))
   })
 
-  it('says on the tile when the safety check failed, instead of showing digits', async () => {
-    const { fixture } = await roomWithBob()
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' }).textContent).toMatch(/\d{4} \d{4} \d{4}/))
+  it('warns on the tile and in the about box when the safety check failed', async () => {
+    const { fixture, anaSession } = await roomWithBob()
+    await waitFor(() => expect(anaSession.people.value[0]?.safetyCheck.value.outcome).toBe('agreed'))
     fixture.network.connections[1]?.pairedChannels[0]?.send(JSON.stringify({ type: 'safetyReveal', nonce: 'a1'.repeat(32) }))
     await waitFor(() => expect(screen.getByRole('region', { name: 'Bob' }).textContent).toContain('Safety check failed'))
-    expect(screen.getByRole('region', { name: 'Bob' }).textContent).not.toMatch(/\d{4} \d{4} \d{4}/)
+    fireEvent.click(screen.getByRole('button', { name: 'About vmux' }))
+    const call = within(await screen.findByRole('region', { name: 'This call' }))
+    await waitFor(() => expect(call.getByRole('heading', { level: 4 }).textContent).toBe('Bob (safety check failed)'))
   })
 
   it('says who joined, for screen readers too, once someone arrives', async () => {

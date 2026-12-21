@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { FakeStorage } from '../testing/fakeStorage.ts'
-import { CROWD_VIDEO_QUALITY, DEFAULT_VIDEO_QUALITY, isCrowd, loadVideoQuality, saveVideoQuality, videoConstraints, type VideoQuality } from './videoQuality.ts'
+import { canPickUnder, DEFAULT_VIDEO_QUALITY, holdFor, loadVideoQuality, qualityInUse, saveVideoQuality, videoConstraints, type VideoQuality } from './videoQuality.ts'
 
 describe('video quality', () => {
   it.each<[VideoQuality, number, number, number]>([
+    ['stills', 640, 360, 15],
     ['low', 640, 360, 15],
     ['standard', 1280, 720, 30],
     ['high', 1920, 1080, 30],
@@ -28,11 +29,25 @@ describe('video quality', () => {
     expect(loadVideoQuality(storage)).toBe('high')
   })
 
-  it('calls four or more people a crowd', () => {
-    expect([1, 2, 3, 4, 5, 6].filter(isCrowd)).toEqual([4, 5, 6])
+  it('holds everyone at low from four people, and at stills from seven', () => {
+    expect([1, 3, 4, 6, 7, 12].map(holdFor)).toEqual(['none', 'none', 'low', 'low', 'stills', 'stills'])
   })
 
-  it('is low in a crowd', () => {
-    expect(CROWD_VIDEO_QUALITY).toBe('low')
+  it.each<[VideoQuality, ReturnType<typeof holdFor>, VideoQuality]>([
+    ['high', 'none', 'high'],
+    ['stills', 'none', 'stills'],
+    ['high', 'low', 'low'],
+    ['stills', 'low', 'stills'],
+    ['high', 'stills', 'stills'],
+    ['low', 'stills', 'stills'],
+  ])('uses %s, chosen while held at %s, as %s', (chosen, hold, used) => {
+    expect(qualityInUse(chosen, hold)).toBe(used)
+  })
+
+  it('still lets you pick stills when held at low, and nothing when held at stills', () => {
+    const pickable = (hold: ReturnType<typeof holdFor>) => (['stills', 'low', 'standard', 'high'] as const).filter((choice) => canPickUnder(choice, hold))
+    expect(pickable('none')).toEqual(['stills', 'low', 'standard', 'high'])
+    expect(pickable('low')).toEqual(['stills', 'low'])
+    expect(pickable('stills')).toEqual([])
   })
 })

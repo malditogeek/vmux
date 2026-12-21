@@ -11,11 +11,20 @@ const NOT_CONNECTED = 'not connected'
 export class FakeSignalingHub {
   private readonly members = new Map<string, Member>()
   private idsHandedOut = 0
+  private readonly opened: string[] = []
   readonly scheduler = new FakeScheduler()
   iceServers: IceServer[] = []
 
   join(identity: Identity): SignalingClient {
     return new SignalingClient(identity, () => this.openSocketFor(identity), this.scheduler.schedule)
+  }
+
+  isConnected(identity: Identity): boolean {
+    return this.members.has(identity.secret)
+  }
+
+  socketsOpenedFor(identity: Identity): number {
+    return this.opened.filter((secret) => secret === identity.secret).length
   }
 
   idOf(identity: Identity): PersonId {
@@ -54,6 +63,7 @@ export class FakeSignalingHub {
   private openSocketFor(identity: Identity): FakeSocket {
     const socket = new FakeSocket()
     const id = this.nextId()
+    this.opened.push(identity.secret)
     socket.onSent = (message) => {
       if (message.type !== 'signal') return
       const recipient = [...this.members.values()].find((member) => member.id === message.to)

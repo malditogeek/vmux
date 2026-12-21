@@ -1,8 +1,8 @@
-import { isRecord, type JsonRecord } from '../../shared/untrustedJson.ts'
+import type { JsonRecord } from '../../shared/untrustedJson.ts'
+import { statisticsOf, type StatsSource } from './callStats.ts'
 import type { Fingerprints } from './safetyExchange.ts'
 
-export type FingerprintSource = {
-  getStats(): Promise<{ forEach(visit: (entry: unknown) => void): void }>
+export type FingerprintSource = StatsSource & {
   localDescription: { sdp?: string } | null
   remoteDescription: { sdp?: string } | null
 }
@@ -29,19 +29,6 @@ async function fingerprintsOfCertificatesInUse(connection: FingerprintSource): P
   if (transports.length === 0) return 'notReported'
   if (settled.length < pairs.length) return 'unsettled'
   return theOnlyOne(settled.map((pair) => JSON.stringify(pair))) ? (settled[0] ?? 'unsettled') : 'unsettled'
-}
-
-async function statisticsOf(connection: FingerprintSource): Promise<JsonRecord[]> {
-  const entries: JsonRecord[] = []
-  try {
-    const report = await connection.getStats()
-    report.forEach((entry) => {
-      if (isRecord(entry)) entries.push(entry)
-    })
-  } catch {
-    return []
-  }
-  return entries
 }
 
 function certificatePairOf(transport: JsonRecord, entries: JsonRecord[]): Fingerprints | null {

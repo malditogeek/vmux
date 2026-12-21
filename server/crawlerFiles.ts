@@ -1,6 +1,6 @@
 import { SIGNALING_PATH } from '../shared/postSignaling.ts'
 import { NEW_ROOM_PATH, ROOM_CAPACITY, roomPath } from '../shared/roomName.ts'
-import { SITE } from '../shared/site.ts'
+import { FAQ_PATH, SITE } from '../shared/site.ts'
 
 const NEW_ROOM = `${SITE}${NEW_ROOM_PATH}`
 const EXAMPLE_ROOM = `${SITE}${roomPath('k3fp-9xqa-m2tc')}`
@@ -16,6 +16,7 @@ Sitemap: ${SITE}/sitemap.xml
 const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>${SITE}/</loc></url>
+  <url><loc>${SITE}${FAQ_PATH}</loc></url>
 </urlset>
 `
 
@@ -38,6 +39,7 @@ Ask for a new call and share the link you get. There is no key and no sign-up.
 
 ## More
 
+- [Questions and answers](${SITE}${FAQ_PATH})
 - [Source code](https://github.com/malditogeek/vmux)
 `
 

@@ -4,7 +4,7 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 import prefresh from '@prefresh/vite'
 import { appManifest } from './server/appManifest.ts'
 import { crawlerFiles } from './server/crawlerFiles.ts'
-import { APP_MANIFEST, HOME_PAGE, homePageFrom, pagesFrom } from './server/pages.ts'
+import { APP_MANIFEST, HOME_PAGE, homePageFrom, pagesFrom, type ScreensAsMarkup } from './server/pages.ts'
 import { vmuxSignaling } from './server/vitePlugin.ts'
 import { assetHeadersFile } from './worker/assetHeaders.ts'
 import { assetRewritesFile } from './worker/assetRewrites.ts'
@@ -24,12 +24,12 @@ const cloudflareAssetRules: Plugin = {
   },
 }
 
-async function homeScreen(): Promise<string> {
-  const { module } = await runnerImport<typeof import('./client/screens/homeMarkup.tsx')>('./client/screens/homeMarkup.tsx', {
+async function screensAsMarkup(): Promise<ScreensAsMarkup> {
+  const { module } = await runnerImport<typeof import('./client/screens/screenMarkup.tsx')>('./client/screens/screenMarkup.tsx', {
     configFile: false,
     oxc: PREACT_JSX,
   })
-  return module.homeMarkup()
+  return { home: await module.homeMarkup(), faq: await module.faqMarkup() }
 }
 
 const pages: Plugin = {
@@ -40,7 +40,7 @@ const pages: Plugin = {
   async generateBundle(_, bundle) {
     const shell = bundle[HOME_PAGE]
     if (shell?.type !== 'asset') return
-    const files = { ...pagesFrom(String(shell.source), await homeScreen()), ...crawlerFiles(), [APP_MANIFEST]: appManifest() }
+    const files = { ...pagesFrom(String(shell.source), await screensAsMarkup()), ...crawlerFiles(), [APP_MANIFEST]: appManifest() }
     for (const [fileName, source] of Object.entries(files)) {
       if (fileName === HOME_PAGE) shell.source = source
       else this.emitFile({ type: 'asset', fileName, source })

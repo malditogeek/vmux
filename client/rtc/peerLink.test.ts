@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SignalPayload } from '../../shared/messages.ts'
 import type { PeerMessage } from '../../shared/peerMessages.ts'
 import { asMediaStream, FakeMediaStream, FakeRtcNetwork, type FakePeerConnection } from '../testing/fakeRtc.ts'
+import type { Still } from '../../shared/still.ts'
 import { PeerLink } from './peerLink.ts'
 
 function linkPair(network: FakeRtcNetwork, relayOnly = false, sentByAna: SignalPayload[] = [], videoCodecs: RTCRtpCodec[] = []) {
@@ -117,6 +118,13 @@ describe('peer link', () => {
     await links.ana.receiveSignal({ kind: 'description', description: { type: 'offer', sdp: sdpNaming('sha-256 EE:EE') } })
     await failed
     expect(anaConnection.remoteDescription).toBe(checkedDescription)
+  })
+
+  it('asks the browser to leave silence out of the sound it sends', async () => {
+    const link = new PeerLink({ polite: true, createConnection: network.createConnection, iceServers: [], relayOnly: false, videoCodecs: [], sendSignal: () => {} })
+    const sdp = `${sdpNaming('sha-256 AA:AA')}a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n`
+    await link.receiveSignal({ kind: 'description', description: { type: 'offer', sdp } })
+    expect((network.connections[0] as FakePeerConnection).remoteDescription?.sdp).toContain('a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1')
   })
 
   it('refuses a description that names two different certificates', async () => {
@@ -317,6 +325,86 @@ describe('peer link', () => {
       anaLink.on('closed', closed)
       anaConnection.fail()
       expect(closed).not.toHaveBeenCalled()
+    })
+  })
+
+  it('keeps the camera to itself while told to, and sends it again after', async () => {
+    const { ana: anaLink } = linkPair(network)
+    const camera = new FakeMediaStream('cam', ['audio', 'video'])
+    anaLink.setSendsCamera(false)
+    anaLink.setLocalMedia(asMediaStream(camera))
+    const anaConnection = network.connections[0] as FakePeerConnection
+    const sentKinds = () => anaConnection.getSenders().map((sender) => sender.track?.kind ?? null)
+    expect(sentKinds()).toEqual(['audio'])
+    anaLink.setSendsCamera(true)
+    expect(sentKinds()).toEqual(['audio', 'video'])
+    anaLink.setSendsCamera(false)
+    await vi.waitFor(() => expect(sentKinds()).toEqual(['audio', null]))
+  })
+
+  describe('stills', () => {
+    const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).buffer
+    const stillsChannelOf = (connection: FakePeerConnection | undefined) => connection?.pairedChannels.find((channel) => channel.label === 'vmux-stills')
+    const stillsOpen = async (links: { ana: PeerLink; bob: PeerLink }) => {
+      await Promise.all([opened(links.ana), opened(links.bob)])
+      await vi.waitFor(() => expect(network.connections.every((connection) => stillsChannelOf(connection)?.readyState === 'open')).toBe(true))
+    }
+
+    it('go over a channel of their own that never waits for a lost one', async () => {
+      const links = linkPair(network)
+      await stillsOpen(links)
+      const received = new Promise<Still>((resolve) => links.bob.on('still', resolve))
+      expect(links.ana.sendStill(JPEG)).toBe(true)
+      expect(await received).toEqual({ type: 'image/jpeg', bytes: JPEG })
+      expect(stillsChannelOf(network.connections[1])?.options).toEqual({ ordered: false, maxRetransmits: 0, negotiated: true, id: 100 })
+    })
+
+    it('are agreed on by both sides, so an older tab that knows no stills never sees their channel', async () => {
+      const announced: string[] = []
+      const links = linkPair(network)
+      network.connections.forEach((connection) => {
+        const adopt = connection.ondatachannel
+        connection.ondatachannel = (event) => {
+          announced.push(event.channel.label)
+          adopt?.(event)
+        }
+      })
+      await stillsOpen(links)
+      expect(announced).toEqual(['vmux'])
+    })
+
+    it('leave the room messages to the first channel', async () => {
+      const links = linkPair(network)
+      await stillsOpen(links)
+      const messages: unknown[] = []
+      links.bob.on('message', (message) => messages.push(message))
+      links.ana.send({ type: 'chat', text: 'hi' })
+      await vi.waitFor(() => expect(messages).toEqual([{ type: 'chat', text: 'hi' }]))
+    })
+
+    it('are dropped when they are not a picture', async () => {
+      const links = linkPair(network)
+      await stillsOpen(links)
+      const stills: Still[] = []
+      links.bob.on('still', (still) => stills.push(still))
+      stillsChannelOf(network.connections[0])?.send(new Uint8Array([1, 2, 3]).buffer)
+      stillsChannelOf(network.connections[0])?.send('{"type":"chat","text":"hi"}')
+      links.ana.sendStill(JPEG)
+      await vi.waitFor(() => expect(stills).toHaveLength(1))
+    })
+
+    it('are skipped while the last one is still on its way', async () => {
+      const links = linkPair(network)
+      await stillsOpen(links)
+      const channel = stillsChannelOf(network.connections[0])
+      if (channel) channel.bufferedAmount = 4000
+      expect(links.ana.sendStill(JPEG)).toBe(false)
+      expect(channel?.sent).toEqual([])
+    })
+
+    it('are not sent before the channel opens', () => {
+      const links = linkPair(network)
+      expect(links.ana.sendStill(JPEG)).toBe(false)
     })
   })
 

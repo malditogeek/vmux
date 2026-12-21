@@ -68,10 +68,10 @@ What the hosting means:
 | Media and data channel encrypted per pair, no media server, one transport per pair | `client/rtc/peerLink.ts` | Code reading, tests |
 | Safety code from a commit-then-reveal exchange over the certificates in use; anything out of turn fails the check for good | `client/rtc/safetyExchange.ts`, `client/rtc/fingerprint.ts` | Tests, including two kinds of middleman; Chromium |
 | One certificate per call: a later description naming another is refused and fails the check | `client/rtc/peerLink.ts` | Tests; a real ICE restart in Chromium keeps the code |
-| Every incoming message parsed by a validator; unknown shapes dropped | `shared/messages.ts`, `shared/peerMessages.ts` | Code reading, existing tests |
+| Every incoming message parsed by a validator; unknown shapes dropped. Stills are only JPEG or WebP, by their first bytes, up to 64 KB, decoded by the browser into a canvas | `shared/messages.ts`, `shared/peerMessages.ts`, `shared/still.ts` | Code reading, existing tests |
 | Size caps: 64 KB per frame, 32,000 characters of SDP, 2,000 per candidate, 2,000 per chat line, 24 per name | same, `server/signaling.ts` | Code reading |
 | Signals are only relayed between people in the same room, and the server sets `from` | `server/presence.ts` | Code reading, existing tests |
-| Rooms hold at most 6 people | `shared/roomName.ts`, `server/presence.ts` | Existing tests |
+| Rooms hold at most 12 people | `shared/roomName.ts`, `server/presence.ts` | Existing tests |
 | Only generated chat IDs are rooms | `shared/roomName.ts` | Tests |
 | A fresh person ID per connection, chosen by the server | `server/presence.ts` | Tests, probe |
 | One welcome, and one set of TURN credentials, per socket | `server/signaling.ts` | Tests, probe |
@@ -111,7 +111,7 @@ What the hosting means:
 - The code is 12 digits of a hash over both certificate fingerprints and both values.
 - A middleman has to fix its certificates, and its commitment or value, on each side before it learns the honest value from the other. So it cannot search: it gets one guess per call, and 12 digits make that one in a trillion.
 - The fingerprints are read from the certificates the connection is using, not from the SDP text. Each pair has one transport, so there is no second certificate to hide behind.
-- A message out of turn, a repeated message or a reveal that does not match ends the exchange. The tile says "Safety check failed" and stays that way.
+- A message out of turn, a repeated message or a reveal that does not match ends the exchange. The tile says "Safety check failed" and stays that way, and so does the about box.
 - The code covers the whole call, not only its start. A later description that names another certificate is refused and fails the check. *Experiment:* without that refusal Chromium accepted such an offer, tore the encryption down and had not brought the call back thirteen seconds later.
 
 **How it failed before:** the code was a hash of the two fingerprints alone, so a middleman could search for two fake certificates that gave both people the same code. *Shown by experiment:* 2,641,497 random fake fingerprints produced a match in 14.6 seconds on one core. The server could also make both people offer first by announcing a low fake ID, and so see both real fingerprints before choosing. That trick still works and no longer helps.

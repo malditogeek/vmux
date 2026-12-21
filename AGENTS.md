@@ -34,14 +34,14 @@ Security: `docs/security/` (posture and threat models, one file per open finding
 
 | Path | What |
 |---|---|
-| `shared/` | Rules both sides use: person ids, person names, room names, server protocol (`messages.ts`), its POST transport (`postSignaling.ts`), peer protocol (`peerMessages.ts`) |
+| `shared/` | Rules both sides use: person ids, person names, room names, server protocol (`messages.ts`), its POST transport (`postSignaling.ts`), peer protocol (`peerMessages.ts`), what a still may be (`still.ts`) |
 | `server/presence.ts` | Pure model: who is together, what each connection is told. Most server logic lives here |
 | `server/switchboard.ts` | What a connection says, applied to `Presence`, and who is told. Shared by both transports |
 | `server/signaling.ts` | WebSocket transport: sockets, heartbeat, limits |
 | `server/postOffice.ts` | POST transport, pure model: one mailbox per tab, held collections, absence |
 | `server/postEndpoint.ts` | POST transport, HTTP side: origin, size, status codes. Web-standard `Request` and `Response` |
 | `server/newRoom.ts` | `GET /new`: a redirect for browsers, the link as JSON for programs. Pure, used by both hosts |
-| `server/pages.ts` | The three documents the build makes from `index.html`: home (with the home screen in it and what search engines read), room and not found (both kept out of search) |
+| `server/pages.ts` | The four documents the build makes from `index.html`: home and FAQ (each with its screen in it, for search engines; the home page describes the site and lists the app's features as structured data, the FAQ page gives its questions and answers as structured data, read from its own markup), room and not found (both kept out of search) |
 | `server/appManifest.ts` | The web app manifest that lets phones install vmux: name, colours, home screen icons (`client/public/icons/`, `apple-touch-icon.png`) and a "New call" shortcut. No service worker: a call needs the network |
 | `server/crawlerFiles.ts` | `robots.txt`, `sitemap.xml` and `llms.txt`, made from the same constants as the code |
 | `shared/site.ts` | The public address, `https://vmux.co`, for everything that must name it |
@@ -51,12 +51,13 @@ Security: `docs/security/` (posture and threat models, one file per open finding
 | `cloudflare.config.ts` | What is deployed to Cloudflare: Worker, assets, domain, bindings |
 | `client/session/session.ts` | Client state (Preact signals): the room's people, chat, your name, local media and its quality, the screen you share |
 | `client/signaling/` | `SignalingClient` over a socket: `browserSocket.ts` (WebSocket) or `postSocket.ts` (POST). `main.tsx` picks by build |
-| `client/rtc/peerLink.ts` | One WebRTC connection per person, perfect negotiation, data channel |
-| `client/rtc/` | Camera, mic and screen capture (`media.ts`), video quality presets, which video codecs to prefer (`videoCodecs.ts`), mic level, safety code |
+| `client/rtc/peerLink.ts` | One WebRTC connection per person, perfect negotiation, the `vmux` data channel and the `vmux-stills` one (unordered, never retried) |
+| `client/rtc/` | Camera, mic and screen capture (`media.ts`), video qualities and when a crowd holds them (`videoQuality.ts`), stills taken from the camera (`browserStill.ts`, `stillSize.ts`), Opus silence suppression (`opusDtx.ts`), which video codecs to prefer (`videoCodecs.ts`), mic level, safety code |
 | `client/install/` | Offering to install vmux on a phone: when (`installOffer.ts`, pure) and the browser's install event (`browserInstallOffer.ts`). Shown on the home page only, by `InstallPanel` |
 | `client/backdrop/` | The liquid colour canvas behind the app: `liquid.ts` paints one frame (pure), `browserLiquid.ts` runs it |
-| `client/screens/`, `client/components/` | Preact UI: `Home` (start or join, then how it works), `RoomScreen` (`Lobby`, then `Room`). Icons live in `components/Icon.tsx` |
-| `client/screens/homeMarkup.tsx` | The home screen as HTML, which the build puts in the home page so it reads without a script |
+| `client/screens/`, `client/components/` | Preact UI: `Home` (start or join), `Faq` (how it works, the questions, room size and quality, at `/faq`), `RoomScreen` (`Lobby`, then `Room`). The logo in a call opens `AboutDialog`: links to the FAQ and the source, and live `CallStats`. Icons live in `components/Icon.tsx` |
+| `client/screens/screenMarkup.tsx` | The home and FAQ screens as HTML, which the build puts in their pages so they read without a script |
+| `client/rtc/callStats.ts` | What `getStats()` says about a connection, read into route, encryption, media streams and data channels. Pure; `components/callStatsText.ts` puts it in words, `components/callPictures.ts` lays out the mesh drawing and the traffic chart |
 | `client/fonts/` | Geist Mono, cut down to the two weights the screens use (400 and 500). Imported from `tokens.css`, so the build fingerprints it and browsers keep it for good |
 | `client/tokens.css`, `client/styles.css` | Design tokens and styles. Rules: `docs/design-guidelines.md` |
 | `client/testing/` | Fakes: WebSocket, RTCPeerConnection network, signaling hub, storage, mic meter, display to capture |
@@ -91,7 +92,7 @@ To look at the app: `npm run dev` (Vite + WebSocket signaling on http://localhos
 - Domain names over implementation names. Small functions, one responsibility each.
 - Minimal dependencies. Ask before adding one.
 - TypeScript stays erasable (no enums, no parameter properties, `.ts` import extensions) so `node server/main.ts` runs without a build.
-- The home page is what search engines and link previews read. Its words live in `Home` and `HowItWorks`, its title and description in `server/pages.ts`. Keep them true and keep one click in front.
+- The home and FAQ pages are what search engines and link previews read. Their words live in `Home` and `Faq`, their titles and descriptions in `server/pages.ts`. Keep them true and keep one click in front.
 - Everything on Cloudflare stays in the free plan. Before adding a Cloudflare service or changing how often the browser calls the Worker, check the budget in `docs/cloudflare.md`.
 - `server/` code that the Worker imports must run in both runtimes: no Node HTTP, files or sockets there. `tsc -p worker` (part of `npm run check`) catches browser APIs there, but not Node ones: that code uses `node:crypto`, so Node's types are loaded. Check its imports by eye.
 - Anything arriving over the network is untrusted: parse it with the validators in `shared/` and drop what doesn't parse.

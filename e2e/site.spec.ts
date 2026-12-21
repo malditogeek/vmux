@@ -25,7 +25,7 @@ test('the address of a new call takes a browser to its lobby and gives a program
 test('the home page can be read without running a script, and the app takes it over', async ({ browser, request }, testInfo) => {
   const served = await (await request.get('/')).text()
   expect(served).toContain('<h1>Private video calls in one click.</h1>')
-  expect(served).toContain('Do I need an account?')
+  expect(served).toContain('href="/faq"')
   expect(served).toContain('<link rel="canonical" href="https://vmux.co/" />')
 
   const ana = await personNamed(browser, 'ana', testInfo)
@@ -35,13 +35,35 @@ test('the home page can be read without running a script, and the app takes it o
   await expect(ana.locator('.liquid')).toBeVisible()
   await expect(ana.locator('main')).toHaveCount(1)
   await screenshot(ana, testInfo, 'home-1280')
-  await ana.getByRole('heading', { name: 'Can a script or an AI agent start a call?' }).scrollIntoViewIfNeeded()
-  await screenshot(ana, testInfo, 'home-1280-how-it-works')
   await ana.setViewportSize({ width: 360, height: 740 })
   await ana.goto('/')
   await screenshot(ana, testInfo, 'home-360')
-  await ana.getByRole('heading', { name: 'Can a script or an AI agent start a call?' }).scrollIntoViewIfNeeded()
-  await screenshot(ana, testInfo, 'home-360-how-it-works')
+})
+
+test('the questions and answers have a page of their own that search engines can read', async ({ browser, request }, testInfo) => {
+  const answer = await request.get('/faq')
+  expect(answer.status()).toBe(200)
+  const served = await answer.text()
+  expect(served).toContain('How it works')
+  expect(served).toContain('Do I need an account?')
+  expect(served).toContain('<link rel="canonical" href="https://vmux.co/faq" />')
+  expect(served).not.toContain('noindex')
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://vmux.co/faq</loc>')
+
+  const ana = await personNamed(browser, 'ana', testInfo)
+  await ana.setViewportSize({ width: 1280, height: 800 })
+  await ana.goto('/')
+  await ana.getByRole('link', { name: 'FAQ' }).click()
+  await expect(ana).toHaveURL(/\/faq$/)
+  await expect(ana.getByRole('heading', { name: 'How it works' })).toBeVisible()
+  await screenshot(ana, testInfo, 'faq-1280')
+  await ana.setViewportSize({ width: 360, height: 740 })
+  await ana.goto('/faq#safety-code')
+  await expect(ana.getByRole('heading', { name: 'What is the safety code?' })).toBeInViewport()
+  await expect(ana.getByText(/if both screens show the same code/)).toBeVisible()
+  await screenshot(ana, testInfo, 'faq-360-safety-code')
+  await ana.getByRole('button', { name: 'Start video call' }).click()
+  await expect(ana).toHaveURL(/\/room\//)
 })
 
 test('rooms stay out of search results and an address that is nothing answers 404', async ({ browser, request }, testInfo) => {

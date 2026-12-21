@@ -18,6 +18,7 @@ export type Fixture = {
   display: FakeDisplay
   capturesScreens: { value: boolean }
   sessionFor(identity: Identity): Session
+  offlineSessionFor(identity: Identity): Session
 }
 
 export function createFixture(): Fixture {
@@ -28,6 +29,22 @@ export function createFixture(): Fixture {
   const display = fakeDisplay()
   const capturesScreens = { value: true }
   let streams = 0
+  const offlineSessionFor = (identity: Identity) =>
+    new Session({
+      identity,
+      signaling: hub.join(identity),
+      createConnection: network.createConnection,
+      getUserMedia: async (constraints) => {
+        if (cameraBlocked.value) throw new DOMException('Permission denied', 'NotAllowedError')
+        streams += 1
+        return asMediaStream(fakeCameraStream(`cam-${streams}`, constraints, cameras.facing ?? undefined))
+      },
+      countCameras: async () => cameras.count,
+      getDisplayMedia: capturesScreens.value ? display.getDisplayMedia : undefined,
+      relayOnly: false,
+      schedule: hub.scheduler.schedule,
+      now: () => 0,
+    })
   return {
     hub,
     network,
@@ -35,21 +52,11 @@ export function createFixture(): Fixture {
     cameras,
     display,
     capturesScreens,
-    sessionFor: (identity) =>
-      new Session({
-        identity,
-        signaling: hub.join(identity),
-        createConnection: network.createConnection,
-        getUserMedia: async (constraints) => {
-          if (cameraBlocked.value) throw new DOMException('Permission denied', 'NotAllowedError')
-          streams += 1
-          return asMediaStream(fakeCameraStream(`cam-${streams}`, constraints, cameras.facing ?? undefined))
-        },
-        countCameras: async () => cameras.count,
-        getDisplayMedia: capturesScreens.value ? display.getDisplayMedia : undefined,
-        relayOnly: false,
-        schedule: hub.scheduler.schedule,
-        now: () => 0,
-      }),
+    offlineSessionFor,
+    sessionFor: (identity) => {
+      const session = offlineSessionFor(identity)
+      session.connect()
+      return session
+    },
   }
 }

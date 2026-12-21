@@ -81,12 +81,12 @@ describe('presence', () => {
     expect(presence.leave('bob')).toEqual([])
   })
 
-  it('turns away a seventh person from a full room', () => {
+  it('turns away a thirteenth person from a full room', () => {
     presence.enter('ana', 'x')
     presence.enter('bob', 'x')
-    for (const n of [1, 2, 3, 4]) {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       presence.hello(`p${n}`, `secret-${n}`)
-      presence.enter(`p${n}`, 'x')
+      expect(presence.enter(`p${n}`, 'x')).not.toContainEqual({ to: `p${n}`, message: { type: 'roomFull' } })
     }
     presence.hello('late', 'late-secret')
     expect(presence.enter('late', 'x')).toEqual([{ to: 'late', message: { type: 'roomFull' } }])

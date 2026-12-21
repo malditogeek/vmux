@@ -6,14 +6,23 @@ const HEX_64 = 'a1'.repeat(32)
 const validPeerMessages: PeerMessage[] = [
   { type: 'chat', text: 'hello' },
   { type: 'name', name: 'Ana' },
-  { type: 'showing', camera: true, screen: null },
-  { type: 'showing', camera: false, screen: 'a1b2c3d4-0000-4000-8000-000000000000' },
+  { type: 'showing', camera: true, stills: false, screen: null },
+  { type: 'showing', camera: true, stills: true, screen: null },
+  { type: 'showing', camera: false, stills: false, screen: 'a1b2c3d4-0000-4000-8000-000000000000' },
   { type: 'safetyCommit', commitment: HEX_64 },
   { type: 'safetyNonce', nonce: HEX_64 },
   { type: 'safetyReveal', nonce: HEX_64 },
 ]
 
 describe('peer messages', () => {
+  it('reads what an older tab shows as no stills', () => {
+    expect(parsePeerMessage(JSON.stringify({ type: 'showing', camera: true, screen: null }))).toEqual({ type: 'showing', camera: true, stills: false, screen: null })
+  })
+
+  it('refuses stills that are not a yes or a no', () => {
+    expect(parsePeerMessage(JSON.stringify({ type: 'showing', camera: true, stills: 'yes', screen: null }))).toBeNull()
+  })
+
   it.each(validPeerMessages)('round-trips %j', (message) => {
     expect(parsePeerMessage(JSON.stringify(message))).toEqual(message)
   })
@@ -46,7 +55,7 @@ describe('peer messages', () => {
   })
 
   it('tells safety messages from the rest', () => {
-    expect(validPeerMessages.map(isSafetyMessage)).toEqual([false, false, false, false, true, true, true])
+    expect(validPeerMessages.map(isSafetyMessage)).toEqual([false, false, false, false, false, true, true, true])
   })
 
   it('trims names', () => {

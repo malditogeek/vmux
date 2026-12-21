@@ -1,1 +1,5 @@
 export const SITE = 'https://vmux.co'
+export const FAQ_PATH = '/faq'
+export const PEER_TO_PEER_ANSWER = 'peer-to-peer'
+export const SAFETY_CODE_ANSWER = 'safety-code'
+export const ROOM_SIZE_ANSWERS = 'room-size'

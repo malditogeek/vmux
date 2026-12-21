@@ -11,6 +11,7 @@ describe('http server', () => {
   const start = async () => {
     const distDir = mkdtempSync(join(tmpdir(), 'vmux-dist-'))
     writeFileSync(join(distDir, 'index.html'), '<!doctype html>home')
+    writeFileSync(join(distDir, 'faq.html'), '<!doctype html>faq')
     writeFileSync(join(distDir, 'room.html'), '<!doctype html>room')
     writeFileSync(join(distDir, '404.html'), '<!doctype html>nothing here')
     mkdirSync(join(distDir, 'assets'))
@@ -27,7 +28,7 @@ describe('http server', () => {
     server = null
   })
 
-  it.each([['/'], ['/room/k3fp-9xqa-m2tc'], ['/assets/app.js']])('sends the page security headers with %s', async (path) => {
+  it.each([['/'], ['/faq'], ['/room/k3fp-9xqa-m2tc'], ['/assets/app.js']])('sends the page security headers with %s', async (path) => {
     const base = await start()
     const response = await fetch(`${base}${path}`)
     expect(response.status).toBe(200)
@@ -52,6 +53,14 @@ describe('http server', () => {
     expect(await (await fetch(`${base}/`)).text()).toBe('<!doctype html>home')
   })
 
+  it.each([['/faq'], ['/faq?from=home']])('serves the questions and answers at %s', async (path) => {
+    const base = await start()
+    const response = await fetch(`${base}${path}`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    expect(await response.text()).toBe('<!doctype html>faq')
+  })
+
   it.each([['/room/k3fp-9xqa-m2tc'], ['/room/k3fp-9xqa-m2tc?relay'], ['/room/anything']])('serves the room page at %s', async (path) => {
     const base = await start()
     const response = await fetch(`${base}${path}`)
@@ -59,7 +68,7 @@ describe('http server', () => {
     expect(await response.text()).toBe('<!doctype html>room')
   })
 
-  it.each([['/nothing'], ['/robots.txt'], ['/assets/missing.js'], ['/room'], ['/rooms/k3fp-9xqa-m2tc']])('answers %s with 404 and the page for it', async (path) => {
+  it.each([['/nothing'], ['/robots.txt'], ['/assets/missing.js'], ['/room'], ['/rooms/k3fp-9xqa-m2tc'], ['/faq/more']])('answers %s with 404 and the page for it', async (path) => {
     const base = await start()
     const response = await fetch(`${base}${path}`)
     expect(response.status).toBe(404)

@@ -100,8 +100,10 @@ Refusals: `410` the mailbox is gone, `429` too many mailboxes from this address,
 
 | What | Requests |
 |---|---|
-| A tab that is open and idle, in a room or on the home screen | 1 every 25 s: about 144 an hour, 3,456 a day |
+| A tab that is open and idle on a call page (lobby or room) | 1 every 25 s: about 144 an hour, 3,456 a day |
+| A tab on the home screen or the FAQ | None: they never connect to signaling |
 | Two people setting up a call | Roughly 30 to 60 in total |
+| A full call of 12 for an hour | 66 pairs set up (about 3,000) and 12 tabs idling (about 1,700): roughly 4,700, or 5% of a day |
 | What a day holds | About 690 tab-hours, for example 29 tabs open around the clock |
 
 **Duration.** A Durable Object is billed for the time it is active, at 128 MB, and an object with a held `collect` is active. All mailboxes live in **one** object, and time is shared by every request in it, so the worst case is one object busy all day: 86,400 s × 0.128 GB = **11,059 GB-s, under the 13,000 allowed**. One object per room would multiply that by the number of rooms and break the allowance with two busy rooms. That is why vmux goes against the usual "one object per room" advice.
@@ -110,7 +112,7 @@ Refusals: `410` the mailbox is gone, `429` too many mailboxes from this address,
 
 **What happens at the limit.** On the free plan Cloudflare refuses requests past an allowance instead of charging. People already in a call keep talking; nobody new can connect until 00:00 UTC.
 
-**If vmux outgrows this,** in order of effort: stop connecting on the home screen (only rooms need signaling), hold collections longer, or move to the paid plan and one object per room.
+**If vmux outgrows this,** in order of effort: hold collections longer, or move to the paid plan and one object per room.
 
 ## Limits on abuse
 

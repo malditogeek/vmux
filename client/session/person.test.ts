@@ -27,7 +27,7 @@ describe('a person in the room', () => {
     const screen = stream('screen')
     receiveStream(person, camera)
     receiveStream(person, screen)
-    learnWhatTheyShow(person, { camera: true, screen: 'screen' })
+    learnWhatTheyShow(person, { camera: true, stills: false, screen: 'screen' })
     expect(person.remoteStream.value).toBe(camera)
     expect(person.screen.value).toBe(screen)
   })
@@ -35,7 +35,7 @@ describe('a person in the room', () => {
   it('shows their screen whether they name it before or after it arrives', () => {
     const person = someone()
     const screen = stream('screen')
-    learnWhatTheyShow(person, { camera: false, screen: 'screen' })
+    learnWhatTheyShow(person, { camera: false, stills: false, screen: 'screen' })
     expect(person.screen.value).toBeNull()
     receiveStream(person, screen)
     expect(person.screen.value).toBe(screen)
@@ -47,8 +47,8 @@ describe('a person in the room', () => {
     const screen = stream('screen')
     const camera = stream('cam')
     receiveStream(person, screen)
-    learnWhatTheyShow(person, { camera: false, screen: 'screen' })
-    learnWhatTheyShow(person, { camera: false, screen: null })
+    learnWhatTheyShow(person, { camera: false, stills: false, screen: 'screen' })
+    learnWhatTheyShow(person, { camera: false, stills: false, screen: null })
     expect(person.screen.value).toBeNull()
     expect(person.remoteStream.value).toBeNull()
     receiveStream(person, camera)
@@ -65,7 +65,7 @@ describe('a person in the room', () => {
 
   it('remembers only so many screens, however many they name', () => {
     const person = someone()
-    for (let screen = 0; screen < SCREENS_REMEMBERED * 2; screen += 1) learnWhatTheyShow(person, { camera: true, screen: `screen-${screen}` })
+    for (let screen = 0; screen < SCREENS_REMEMBERED * 2; screen += 1) learnWhatTheyShow(person, { camera: true, stills: false, screen: `screen-${screen}` })
     expect(person.screensSoFar.value).toHaveLength(SCREENS_REMEMBERED)
     expect(person.screensSoFar.value.at(-1)).toBe(`screen-${SCREENS_REMEMBERED * 2 - 1}`)
   })

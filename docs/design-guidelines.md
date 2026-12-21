@@ -14,9 +14,9 @@ vmux looks like a terminal from a few years ahead, floating on liquid colour: a 
 4. **One typeface, monospaced.** Geist Mono everywhere, at a few fixed roles. Labels are small uppercase with wide tracking. No second face, no italics. Two weights, 400 and 500: the font files carry no others, so a bolder one would be faked by the browser.
 5. **Lines, not boxes.** Structure comes from 1 px hairlines and space. Corners are square: the radius is 0 everywhere. No shadows, no gradients except the canvas and the scrim under labels on video.
 6. **Corner ticks are the signature.** Video tiles and dialogs carry small bracket ticks in two opposite corners, like a viewfinder. The logo's zigzag stroke is the only other ornament, and it may draw itself once: when the home screen opens, and each time you hover it in the room.
-7. **Faces are the hero.** There is no top bar. Video fills the space. Names and safety codes sit on the video over a scrim. Your own video carries only your name, and you see it mirrored, as in a mirror; everyone else sees you the right way round. Every control lives in the one bar, at the bottom: the logo, the chat ID with its copy link, then microphone, camera, share screen, video quality, chat and leave.
-8. **The safety code is always in sight** once two people are connected: labelled, in groups of four, never hidden behind a tap.
-9. **Words only where they earn it.** A control that an icon says clearly is an icon with an `aria-label` and a tooltip. The tooltip is ours, not the browser's: the control's name in the label style on a black panel with a hairline, centred above the control, there the moment the pointer or the keyboard focus arrives (`data-tip`). A tooltip that would be cut off by the edge of the screen lines up with its control's edge instead: the logo, the name tag, Leave and Send. A decision (Start video call, Join) keeps its word. No headings that repeat what the screen already shows, no helper paragraphs. The one exception is the panel under the home screen: it is there for people who scroll and for search engines, and it stays below the first screen.
+7. **Faces are the hero.** There is no top bar. Video fills the space. Names sit on the video over a scrim. Your own video carries only your name, and you see it mirrored, as in a mirror; everyone else sees you the right way round. Every control lives in the one bar, at the bottom: the logo, the chat ID with its copy link, then microphone, camera, share screen, video quality, chat and leave.
+8. **The safety code lives in the about box**, next to each person's name: "(safety code: 1234 5678 9012)", in groups of four. Only a failed check shows on the tile, as "Safety check failed", so a warning is never hidden behind a tap.
+9. **Words only where they earn it.** A control that an icon says clearly is an icon with an `aria-label` and a tooltip. The tooltip is ours, not the browser's: the control's name in the label style on a black panel with a hairline, centred above the control, there the moment the pointer or the keyboard focus arrives (`data-tip`). A tooltip that would be cut off by the edge of the screen lines up with its control's edge instead: the logo, the name tag, Leave and Send. A dialog's close button has no tooltip: the cross says it. A decision (Start video call, Join) keeps its word. No headings that repeat what the screen already shows, no helper paragraphs. The one exception is the FAQ page: it is there for people who want to know and for search engines.
 10. **Icons are outline, stroke 1.5, square caps and joins**, drawn on a 24 grid, in `currentColor`. They come from `client/components/Icon.tsx`; add there, never inline.
 11. **Motion is quick and physical.** 120 ms for hover and press, 200 ms for things entering, ease-out, opacity and transform only. Hover inverts, except the logo, which draws itself again. Things that arrive slide a few pixels into place. Video tiles are the one exception: when people come and go they glide to their new place and size over 600 ms. Respect `prefers-reduced-motion`.
 12. **Mobile first.** Every screen works at 360 px wide with one thumb. The bottom bar is one line. Below 720 px wide it drops the chat ID and keeps its copy link. Up to 480 px wide it also tightens its gaps and gives its one message ("Share the link.", or who just joined) a line of its own above the controls. Tap targets are at least 44 px. Bars respect the safe area.
@@ -27,24 +27,25 @@ vmux looks like a terminal from a few years ahead, floating on liquid colour: a 
 ## Flow
 
 ```
-/            [ Start video call ]  [ Join video call ]
-             below the first screen: how it works in three steps, and five questions
+/            [ Start video call ]  [ Join video call ]  · FAQ
+/faq         how it works in three steps, the questions, room size and quality, [ Start video call ]
 /new         makes a room ID ──► lobby (a program gets the link instead)
 Start  ──►   makes a room ID ──► room, camera and mic on
 Join   ──►   type the ID or paste the link ──► lobby
 /room/<id>   opened from a link ──► lobby
 lobby        your video (switch camera on phones) · mic level · mic, camera · quality · hide my IP address · [ Join ]
 room         tiles · on your tile: your name · switch camera on phones
-             bottom bar: logo (about) · chat ID · copy link ······ mic · camera · share screen · quality · chat · leave
+             bottom bar: logo (about: FAQ and source links, call stats) · chat ID · copy link ······ mic · camera · share screen · quality · chat · leave
 ```
 
 - **Nothing to fill in before you start.** Nobody is asked for a name: everyone gets a random four character one.
 - **Your name is edited in place.** It sits on your own tile with a pencil; a click turns it into a field right there. The name tag is as wide as the name plus its pencil, and the field as wide as what is typed, in the same type as the name it replaces, up to the width of the tile. When the tile is too narrow the name gives way and slides; the pencil never shrinks. A name is at most 24 characters of letters, digits, spaces and `. ' - _`; anything else typed or received is dropped (`shared/personName.ts`).
-- **A name that does not fit slides.** On any tile, a name wider than its room glides to its end and back instead of being cut off (`SlidingText`). The safety code keeps its place beside the name and never shrinks.
+- **A name that does not fit slides.** On any tile, a name wider than its room glides to its end and back instead of being cut off (`SlidingText`). "Safety check failed" keeps its place beside the name and never shrinks.
 - **Phones are offered vmux on the home screen**, on the home page only, never on a link to a call. A second panel right under the first, just like it, part of the page rather than over it: an Install button where the browser has an install sheet, the Share then Add to Home Screen steps on iPhone. Nothing closes it; it goes once vmux is installed, and never shows on a computer.
 - **Whoever starts goes straight in**, camera and mic on. Whoever joins sees themselves in the lobby first.
 - **Chat and video quality are one tap away**, and chat shows how many lines are waiting.
-- **A crowd sends low video.** While four or more people are in the room everyone's camera goes at 360p. The quality choices dim, Low is marked and a line says why; your own choice comes back when the room is smaller again.
+- **A crowd sends low video, a big room sends stills.** While four to six people are in the room everyone's camera goes at 360p: the video choices dim, Low is marked and a line says why, and Stills stays pickable because it weighs less. From seven, everyone sends stills and every choice dims. Your own choice comes back when the room is smaller again. A room holds 12.
+- **Stills is a quality like the others**, the first of the four choices, which always sit in one row (below 480 px wide each stacks its mark, name and detail): "Stills · every 3s". Your sound goes as usual; your camera goes as one photo every 3 seconds (up to 640×360, at most 64 KB), sent at once to whoever connects over a data channel of its own, and on the others' tiles each new photo fades in over the last, which stays whole underneath, so nothing dark shows between them. Your own tile stays live. While someone on stills talks, their tile gets a 3 px white border, fading in and out in 200 ms.
 - **A shared screen gets a tile of its own, next to its owner's camera.** One button in the bottom bar, dim until you share; the browser asks which screen, window or tab. The tile is named after its owner, "Ana (screen)", shows the screen whole, never cropped, and stays until you stop, from the button or from the browser's own bar. You see your own screen tile too. The button is absent where the browser cannot capture a screen (phones).
 - **Your tile switches camera on phones.** A switch-camera button sits at the top right of your own tile, in the lobby and in the room, only where the camera says which way it faces and there is another one, so laptops never show it. Tapping it swaps front and back without dropping the call; your preview is mirrored for the front camera only.
 - **A tile says when its camera is off**, yours and everybody else's: a struck camera and the words, in place of a black picture.
@@ -54,7 +55,9 @@ room         tiles · on your tile: your name · switch camera on phones
 ## Layout
 
 - **Text screens** (home, lobby, notices) are one panel, at most `--measure` wide, centred on the canvas, with the text left aligned like a terminal.
-- **The home screen scrolls.** Its first screen is the one panel, unchanged, with the offer to install right under it on phones that can. A second panel of the same width sits below it, out of sight until you scroll: "How it works" as numbered steps, then the questions, each a line in the brighter ink with its answer dim below.
+- **The home screen** is the one panel, with the offer to install right under it on phones that can.
+- **The FAQ page** (`/faq`) is one panel that scrolls: the logo leading home, "How it works" as numbered steps, then the questions, each one line: a + that turns into − when open, the question in the brighter ink and its short answer ("No.", "Up to 12.") dim beside it, with the rest of the answer folded below. A link to an answer (`/faq#safety-code`) opens it. Start video call comes at the end. The home screen links to it.
+- **The about box in a call** is the one wide dialog. Beside its logo sit two quiet links in the label type, FAQ and Open source; next to each name, "safety code" links to its answer. Every link opens in a new tab so the call goes on. Below a hairline it shows the call as it goes, read again every second, in three columns (two rows below 560 px): a line drawing of the mesh, everyone a dot on a circle joined to everyone else, your dot filled, your links white and the others' grey, a relayed link of yours dashed; a line chart of the last minute's traffic, sent solid white, received dashed grey, with its peak above and its legend below; and the counts: connections direct and relayed, audio and video streams out and in, data channels and bytes sent / received on one line. Then for each person their name with their safety code, their route, with More folding out their encryption, bytes sent / received, every stream ("Video in": codec, size, frame rate, bitrate, data, packets lost, jitter, what limits it) and every data channel ("Channel vmux": state, messages and data out and in). It is all label and value pairs, no table: the labels sit in one column of the same width, so every value starts at the same place. The statistics are set in the small type.
 - **The room** is full bleed. Alone, you fill it. With two people, the other person fills it and you sit in the bottom right corner. A shared screen counts as one more tile. From three tiles on, one of them can take the stage: it gets three quarters of a wide screen with the rest stacked beside it, or the top of a tall screen with the rest two across below it. A screen takes the stage when it is shared, the newest one if there are several; clicking any tile puts that one there instead, and clicking it again goes back to equal tiles. With nothing on the stage, everybody gets an equal tile: two across on a tall screen, up to three across on a wide one, a short last row centred.
 - **Tiles are placed, not flowed.** `client/components/tilePlaces.ts` decides each tile's place; the stylesheet only moves it there.
 - **Spacing** follows the 4 px scale. No gap inside a group is larger than the padding around it.
@@ -79,7 +82,10 @@ room         tiles · on your tile: your name · switch camera on phones
 | | `--veil` | `rgb(0 0 0 / 72%)` | behind dialogs, under notes on video |
 | Space | `--space-1` … `--space-8` | `4 8 12 16 24 32 48 64 px` | all padding and gaps |
 | Measure | `--measure` | `34rem` | text column width |
+| | `--measure-wide` | `52rem` | the about box in a call, wide enough for its statistics |
 | Size | `--control` / `--bar` / `--tick` | `44px` / `56px` / `10px` | tap targets, tall buttons, corner ticks |
+| | `--picture` | `7rem` | the mesh drawing in the about box |
+| | `--stats-label` | `10rem` | the label column of each person's statistics in the about box |
 | | `--corner-width` / `--corner-height` | `160–280px` / 3:4 of it, 4:3 on tall screens | your own video when it sits in the corner |
 | | `--input-text` | `16px` | text in fields, so phones do not zoom in on focus |
 | Motion | `--fast` / `--base` / `--slow` / `--draw` | `120ms` / `200ms` / `600ms` / `1200ms` | hover, enter, tiles gliding and the logo redrawn on hover, the logo drawing itself on the home screen |
@@ -94,6 +100,7 @@ room         tiles · on your tile: your name · switch camera on phones
 | `body` | 14 / 22 | 400 | everything you read |
 | `label` | 11 / 16, uppercase, +12% tracking | 500 | field labels, section rules, button words |
 | `value` | 14 / 20, tabular, +6% tracking | 500 | safety codes, links, room names |
+| `small` | 12 / 18 | 400 | call statistics in the about box |
 
 ## Copy
 

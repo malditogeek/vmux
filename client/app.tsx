@@ -2,6 +2,7 @@ import type { ReadonlySignal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { LocationProvider, Route, Router, useLocation, useRoute } from 'preact-iso'
+import { FAQ_PATH } from '../shared/site.ts'
 import { createRoomName, normalizeRoomName, roomPath, ROOMS_PATH } from '../shared/roomName.ts'
 import type { StartLiquid } from './backdrop/liquid.ts'
 import { LiquidBackground } from './components/LiquidBackground.tsx'
@@ -11,6 +12,7 @@ import type { InstallOffer } from './install/installOffer.ts'
 import { loadHideAddress, saveHideAddress } from './rtc/addressPrivacy.ts'
 import type { MicMeter } from './rtc/micLevel.ts'
 import { loadVideoQuality, saveVideoQuality, type VideoQuality } from './rtc/videoQuality.ts'
+import { Faq } from './screens/Faq.tsx'
 import { Home } from './screens/Home.tsx'
 import { RoomScreen } from './screens/RoomScreen.tsx'
 import type { Session } from './session/session.ts'
@@ -37,14 +39,19 @@ export function App({ env }: { env: AppEnvironment }) {
   useEffect(() => session.videoQuality.subscribe((quality) => saveVideoQuality(env.storage, quality)), [session, env])
   useEffect(() => session.hidesAddress.subscribe((hide) => saveHideAddress(env.storage, hide)), [session, env])
 
+  const useStart = () => {
+    const { route } = useLocation()
+    return () => {
+      const roomName = createRoomName(env.randomBytes)
+      setStartedRoom(roomName)
+      route(roomPath(roomName))
+    }
+  }
+
   const HomeRoute = useMemo(() => {
     return () => {
       const { route } = useLocation()
-      const start = () => {
-        const roomName = createRoomName(env.randomBytes)
-        setStartedRoom(roomName)
-        route(roomPath(roomName))
-      }
+      const start = useStart()
       return (
         <Home
           onStart={start}
@@ -55,6 +62,10 @@ export function App({ env }: { env: AppEnvironment }) {
       )
     }
   }, [session, env])
+
+  const FaqRoute = useMemo(() => {
+    return () => <Faq onStart={useStart()} />
+  }, [env])
 
   const RoomRoute = useMemo(() => {
     return () => {
@@ -88,6 +99,7 @@ export function App({ env }: { env: AppEnvironment }) {
         <SessionShell>
           <Router>
             <Route path="/" component={HomeRoute} />
+            <Route path={FAQ_PATH} component={FaqRoute} />
             <Route path={`${ROOMS_PATH}/:name`} component={RoomRoute} />
             <Route default component={NothingHere} />
           </Router>

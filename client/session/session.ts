@@ -19,13 +19,19 @@ import {
   type GetUserMedia,
   type OpenedCamera,
 } from '../rtc/media.ts'
+import type { LinkStats } from '../rtc/callStats.ts'
 import { PeerLink, type RtcFactory } from '../rtc/peerLink.ts'
-import { CROWD_VIDEO_QUALITY, DEFAULT_VIDEO_QUALITY, isCrowd, type VideoQuality } from '../rtc/videoQuality.ts'
+import { DEFAULT_VIDEO_QUALITY, holdFor, qualityInUse, type QualityHold, type VideoQuality } from '../rtc/videoQuality.ts'
 import type { SignalingClient } from '../signaling/signalingClient.ts'
 import { MessageBudget } from '../../shared/messageBudget.ts'
+import { STILL_EVERY_SECONDS } from '../../shared/still.ts'
 import { createPerson, learnWhatTheyShow, NAME_NOT_KNOWN_YET, receiveStream, type ChatLine, type Person } from './person.ts'
 
-export type SessionStatus = 'connecting' | 'reconnecting' | 'online' | 'roomFull' | 'replaced'
+export type CaptureStill = (camera: MediaStream) => Promise<ArrayBuffer | null>
+
+export type PersonStats = { person: Person; stats: LinkStats }
+
+export type SessionStatus = 'offline' | 'connecting' | 'reconnecting' | 'online' | 'roomFull' | 'replaced'
 
 export type SessionOptions = {
   identity: Identity
@@ -38,6 +44,7 @@ export type SessionOptions = {
   relayOnly: boolean
   hideAddress?: boolean | undefined
   videoQuality?: VideoQuality | undefined
+  captureStill?: CaptureStill | undefined
   schedule: (task: () => void, delayMs: number) => void
   now: () => number
 }
@@ -47,27 +54,33 @@ const CHAT_LINES_PER_SECOND = 5
 const ARRIVAL_POINTED_OUT_MS = 6000
 const RELAY_URL = /^turns?:/i
 const MYSELF = 1
+const STILL_EVERY_MS = STILL_EVERY_SECONDS * 1000
+const LISTEN_EVERY_MS = 500
+const SPEAKING_LEVEL = 0.05
 
 export class Session {
   readonly identity: Identity
   readonly name
   readonly videoQuality
   readonly people = signal<Person[]>([])
-  readonly crowded = computed(() => isCrowd(this.people.value.length + MYSELF))
-  readonly videoQualityInUse = computed<VideoQuality>(() => (this.crowded.value ? CROWD_VIDEO_QUALITY : this.videoQuality.value))
+  readonly stillsShown = computed(() => this.people.value.some((person) => person.showing.value.stills))
+  readonly sendsStills = computed(() => this.videoQualityInUse.value === 'stills')
+  readonly qualityHold = computed<QualityHold>(() => holdFor(this.people.value.length + MYSELF))
+  readonly videoQualityInUse = computed<VideoQuality>(() => qualityInUse(this.videoQuality.value, this.qualityHold.value))
   readonly roomChat = signal<ChatLine[]>([])
   readonly chatLinesSoFar = signal(0)
   readonly latestArrival = signal<Person | null>(null)
   readonly localStream = signal<MediaStream | null>(null)
   readonly screen = signal<MediaStream | null>(null)
   readonly canShareScreen: boolean
-  readonly status = signal<SessionStatus>('connecting')
+  readonly status = signal<SessionStatus>('offline')
   readonly micOn = signal(true)
   readonly cameraOn = signal(true)
   readonly cameraFacing = signal<CameraFacing | null>(null)
   readonly canSwitchCamera = signal(false)
   readonly showing = computed<Showing>(() => ({
     camera: this.localStream.value !== null && this.cameraOn.value,
+    stills: this.sendsStills.value,
     screen: this.screen.value?.id ?? null,
   }))
   readonly mediaBlocked = signal(false)
@@ -83,6 +96,11 @@ export class Session {
   private pickingScreen = false
   private readonly stopTellingWhatIShow: () => void
   private readonly stopFollowingTheCrowd: () => void
+  private readonly stopSendingStills: () => void
+  private stillOnItsWay = false
+  private listening = false
+  private readonly stopListeningForSpeakers: () => void
+  private disposed = false
 
   constructor(options: SessionOptions) {
     this.options = options
@@ -92,10 +110,21 @@ export class Session {
     this.hidesAddress = signal(options.hideAddress ?? false)
     this.canShareScreen = options.getDisplayMedia !== undefined
     this.stopTellingWhatIShow = effect(() => this.tellEveryone({ type: 'showing', ...this.showing.value }))
-    this.stopFollowingTheCrowd = this.crowded.subscribe(() => this.sendVideoAtQualityInUse())
+    this.stopFollowingTheCrowd = this.videoQualityInUse.subscribe(() => this.sendVideoAtQualityInUse())
+    this.stopSendingStills = this.sendsStills.subscribe((sends) => {
+      if (sends) this.sendStillsEverySecond()
+    })
+    this.stopListeningForSpeakers = this.stillsShown.subscribe((shown) => {
+      if (shown) this.listenForSpeakers()
+    })
     options.signaling.onMessage((message) => this.receive(message))
     options.signaling.onDisconnect(() => this.signalingLost())
-    options.signaling.connect()
+  }
+
+  connect(): void {
+    if (this.status.value !== 'offline') return
+    this.status.value = 'connecting'
+    this.options.signaling.connect()
   }
 
   join(roomName: string): void {
@@ -190,9 +219,20 @@ export class Session {
     this.localStream.value?.getVideoTracks().forEach((track) => (track.enabled = this.cameraOn.value))
   }
 
+  async callStats(): Promise<PersonStats[]> {
+    const reading = this.people.value.flatMap((person) => {
+      const link = this.links.get(person.id)
+      return link ? [link.readStats().then((stats) => ({ person, stats }))] : []
+    })
+    return Promise.all(reading)
+  }
+
   dispose(): void {
+    this.disposed = true
     this.stopTellingWhatIShow()
     this.stopFollowingTheCrowd()
+    this.stopSendingStills()
+    this.stopListeningForSpeakers()
     this.options.signaling.close()
     this.forgetEveryone()
     this.stopWantingMedia()
@@ -236,14 +276,17 @@ export class Session {
       videoCodecs: this.options.videoCodecs ?? [],
       sendSignal: (payload) => this.options.signaling.signal(personId, payload),
     })
+    link.setSendsCamera(!this.sendsStills.value)
     link.on('open', () => {
       person.connected.value = true
       link.send({ type: 'name', name: this.name.value })
       link.send({ type: 'showing', ...this.showing.value })
+      if (this.sendsStills.value) void this.sendStill([link])
     })
     const chatBudget = new MessageBudget(CHAT_LINES_PER_SECOND, this.options.now)
     link.on('message', (message) => this.receivePeerMessage(person, message, chatBudget))
     link.on('remoteStream', (stream) => receiveStream(person, stream))
+    link.on('still', (still) => (person.still.value = new Blob([still.bytes], { type: still.type })))
     link.on('safetyCode', (code) => (person.safetyCheck.value = { outcome: 'agreed', code }))
     link.on('safetyCheckFailed', () => (person.safetyCheck.value = { outcome: 'failed' }))
     link.on('reachable', (reachable) => (person.reachable.value = reachable))
@@ -262,7 +305,52 @@ export class Session {
     }, ARRIVAL_POINTED_OUT_MS)
   }
 
+  private sendStillsEverySecond(): void {
+    if (this.stillOnItsWay) return
+    this.stillOnItsWay = true
+    this.options.schedule(() => void this.sendStillThenWait(), STILL_EVERY_MS)
+  }
+
+  private async sendStillThenWait(): Promise<void> {
+    this.stillOnItsWay = false
+    if (this.disposed || !this.sendsStills.value) return
+    await this.sendStill()
+    this.sendStillsEverySecond()
+  }
+
+  private async sendStill(to: PeerLink[] = [...this.links.values()]): Promise<void> {
+    const camera = this.localStream.value
+    const capture = this.options.captureStill
+    if (!camera || !capture || !this.cameraOn.value || to.length === 0) return
+    const still = await capture(camera)
+    if (still) to.forEach((link) => link.sendStill(still))
+  }
+
+  private listenForSpeakers(): void {
+    if (this.listening) return
+    this.listening = true
+    this.options.schedule(() => void this.hearWhoSpeaksThenWait(), LISTEN_EVERY_MS)
+  }
+
+  private async hearWhoSpeaksThenWait(): Promise<void> {
+    this.listening = false
+    if (this.disposed) return
+    await Promise.all(this.people.value.map((person) => this.hearWhetherSpeaking(person)))
+    if (this.stillsShown.value) this.listenForSpeakers()
+  }
+
+  private async hearWhetherSpeaking(person: Person): Promise<void> {
+    const link = this.links.get(person.id)
+    if (!link || !person.showing.value.stills) {
+      person.speaking.value = false
+      return
+    }
+    const { media } = await link.readStats()
+    person.speaking.value = media.some((stream) => stream.direction === 'receiving' && (stream.audioLevel ?? 0) > SPEAKING_LEVEL)
+  }
+
   private sendVideoAtQualityInUse(): void {
+    this.links.forEach((link) => link.setSendsCamera(!this.sendsStills.value))
     if (this.localStream.value) void applyVideoQuality(this.localStream.value, this.videoQualityInUse.value)
   }
 
@@ -287,7 +375,7 @@ export class Session {
         person.name.value = message.name
         return
       case 'showing':
-        learnWhatTheyShow(person, { camera: message.camera, screen: message.screen })
+        learnWhatTheyShow(person, { camera: message.camera, stills: message.stills, screen: message.screen })
         return
     }
   }

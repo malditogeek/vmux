@@ -46,9 +46,12 @@
   --space-7: 48px;
   --space-8: 64px;
   --measure: 34rem;
+  --measure-wide: 52rem;
   --control: 44px;
   --tick: 10px;
   --bar: 56px;
+  --picture: 7rem;
+  --stats-label: 10rem;
   --input-text: 16px;
   --corner-width: clamp(160px, 22vw, 280px);
   --corner-height: calc(var(--corner-width) * 3 / 4);
@@ -59,6 +62,7 @@
   --body: 400 0.875rem / 1.375rem var(--font);
   --label: 500 0.6875rem / 1rem var(--font);
   --value: 500 0.875rem / 1.25rem var(--font);
+  --small: 400 0.75rem / 1.125rem var(--font);
   --label-tracking: 0.12em;
   --value-tracking: 0.06em;
 

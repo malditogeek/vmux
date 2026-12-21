@@ -5,7 +5,7 @@ export const MAX_CHAT_LENGTH = 2000
 
 export const MAX_STREAM_NAME_LENGTH = 64
 
-export type Showing = { camera: boolean; screen: string | null }
+export type Showing = { camera: boolean; stills: boolean; screen: string | null }
 
 const SAFETY_VALUE = /^[0-9a-f]{64}$/
 
@@ -29,8 +29,8 @@ export function parsePeerMessage(raw: string): PeerMessage | null {
       return name ? { type: 'name', name } : null
     }
     case 'showing': {
-      const { camera, screen } = message
-      return typeof camera === 'boolean' && isScreenOrNone(screen) ? { type: 'showing', camera, screen } : null
+      const { camera, screen, stills = false } = message
+      return typeof camera === 'boolean' && typeof stills === 'boolean' && isScreenOrNone(screen) ? { type: 'showing', camera, stills, screen } : null
     }
     case 'safetyCommit':
       return isSafetyValue(message.commitment) ? { type: 'safetyCommit', commitment: message.commitment } : null

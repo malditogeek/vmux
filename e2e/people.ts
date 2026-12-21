@@ -26,6 +26,15 @@ export async function rename(page: Page, name: string): Promise<void> {
   await page.getByLabel('Your name').press('Enter')
 }
 
+export async function safetyCodeInAbout(page: Page, name: string): Promise<string> {
+  await page.getByRole('button', { name: 'About vmux' }).click()
+  const code = page.getByRole('region', { name: 'This call' }).getByRole('region', { name }).locator('.safety-code')
+  await expect(code).toHaveText(/\d{4} \d{4} \d{4}/)
+  const text = (await code.textContent()) ?? ''
+  await page.getByRole('button', { name: 'Close' }).click()
+  return text
+}
+
 export async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' })
 }

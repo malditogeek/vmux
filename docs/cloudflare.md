@@ -154,6 +154,14 @@ It runs `scripts/deploy.sh`, which stops at the first step that fails:
 
 **Before the first time,** sign in once on that machine with `npx cf auth login` (it opens the browser). Without a browser, as in CI, set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment instead.
 
+**From a container on your laptop,** with nothing installed but Docker: put the same token and account ID as GitHub's (below) in `.env` as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then:
+
+```sh
+docker compose --profile deploy run --build --rm deploy
+```
+
+It runs the same `npm run deploy`. Anything after the service name replaces it, for example `npx cf deploy --mode cloudflare --force` when the Worker was last changed outside `cf` (the dashboard, the API) and `cf` refuses to override those changes. Look at what would be lost first.
+
 **From GitHub:** every push to `main` runs `.github/workflows/deploy.yml`: check and build, then the same `npm run deploy`. Until both of these are set in the repository settings, the deploy is skipped with a notice and the run stays green:
 
 | Kind | Name | Value |

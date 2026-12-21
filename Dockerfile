@@ -14,6 +14,10 @@ RUN npx playwright install --with-deps chromium
 COPY . .
 CMD ["npm", "run", "e2e"]
 
+FROM dev AS deploy
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
+CMD ["npm", "run", "deploy"]
+
 FROM dev AS build
 RUN npm run build
 

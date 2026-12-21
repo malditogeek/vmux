@@ -60,7 +60,7 @@ Security: `docs/security/` (posture and threat models, one file per open finding
 | `client/tokens.css`, `client/styles.css` | Design tokens and styles. Rules: `docs/design-guidelines.md` |
 | `client/testing/` | Fakes: WebSocket, RTCPeerConnection network, signaling hub, storage, mic meter, display to capture |
 | `e2e/` | Playwright tests with fake camera and microphone |
-| `scripts/deploy.sh` | `npm run deploy`: check, build and upload to Cloudflare, then check the live site (`scripts/check-live.sh`) |
+| `scripts/deploy.sh` | `npm run deploy`: check, build and upload to Cloudflare, then check the live site (`scripts/check-live.sh`). From a container: `docker compose --profile deploy run --build --rm deploy`, with the token and account ID in `.env` |
 | `.github/workflows/deploy.yml` | On push to `main`: check, then `npm run deploy`. The deploy is skipped, with a notice, until its secret and variable are set |
 
 ## Check your work

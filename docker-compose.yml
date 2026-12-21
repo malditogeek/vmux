@@ -24,6 +24,18 @@ services:
       - e2e_node_modules:/app/node_modules
     command: ["bash", "-c", "npm ci && npm run e2e"]
 
+  deploy:
+    profiles: ["deploy"]
+    build:
+      context: .
+      target: deploy
+    environment:
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+    volumes:
+      - .:/app
+      - /app/node_modules
+
 volumes:
   node_modules:
   e2e_node_modules:

@@ -1,72 +1,56 @@
 ![vmux: private video calls in one click](client/public/social.jpg)
 
-## Private P2P video chat in your browser using WebRTC
+## Private P2P video calls in the browser
 
-vmux runs in the browser with no plugins. Video, sound and chat go straight from browser to browser, encrypted by WebRTC (DTLS/SRTP). Click the logo in a call to see a **safety code** next to each person's name: read it out loud, and if it matches on both screens, nobody is listening in.
+Private video calls in one click. No accounts, no installs, nothing stored. Up to 12 people.
 
-- **Start video call**: makes a room with a random ID and puts you in it, camera and mic on. Share the ID or the link.
-- **Join video call**: type the ID or open the link. A lobby previews your camera and mic before you join.
-- **In the chat**: up to 12 people, text chat, four qualities (Stills, one photo every 3 seconds, then 360p, 720p and 1080p video, starting at 1080p, held at 720p while four or five people are in the call, at 360p from six to eight and at Stills from nine, and sent as H.264 from four, which browsers usually encode in hardware), sharing a screen, window or tab next to your camera, and a name you can edit on your own tile. With two people the other person fills the screen and you sit in the corner; with more, everybody gets an equal tile, a shared screen takes the stage, and clicking any tile puts that one on the stage instead.
-
-There are no accounts. You get a random four character name, kept in your browser. The server never sees names.
-
-vmux is a one-click-to-meeting project: one click starts a call, one link joins it. It favours simplicity everywhere, in what you see, in the code and in how it runs, and it should stay that way.
-
-## A call from a link or a script
-
-Opening `/new` is the click: the browser lands in a new call. A program that asks for the same address gets the link instead, with no key and no sign-up:
+- **Peer to peer.** A full WebRTC mesh: media, chat and names go browser to browser over DTLS/SRTP, directly or through TURN. The server only does signaling.
+- **Verifiable.** Each connection gets a safety code derived from both certificates through a commit-reveal exchange, so a signaling server in the middle gets one blind guess, one in a trillion, at making both screens match.
+- **Scales down gracefully.** Video is held at 720p from 4 people, 360p from 6, and from 9 switches to *Stills*: live audio plus one camera photo every 3 seconds over a data channel. Crowded calls prefer H.264 for hardware encoding; audio uses Opus DTX.
+- **Small.** TypeScript, Preact and signals on the client; one set of signaling rules served over WebSocket (Node) or HTTP long polling (a Cloudflare Worker and one Durable Object).
+## API
 
 ```sh
 curl https://vmux.co/new
 {"url":"https://vmux.co/room/k3fp-9xqa-m2tc"}
 ```
 
-Share the `url`, not `/new`: every request makes a different call. The link does not expire, the call holds up to 12 people, and anyone who has the link can join. The same notes are at [`/llms.txt`](https://vmux.co/llms.txt) for AI agents.
+A browser opening `/new` is redirected to a new call; a program gets the link. No key. Share the `url`: every request makes a new call. Links do not expire. Agent notes: [`/llms.txt`](https://vmux.co/llms.txt).
 
 ## Run it
 
-All you need is Docker.
-
 ```sh
-docker compose up
+docker compose up        # http://localhost:5050
 ```
 
-Open <http://localhost:5050>. To chat with yourself, use a normal and a private window, or two different browsers. Two windows of the same browser share your identity, so the second one takes over from the first.
+Use two different browsers, or a normal and a private window: tabs of one browser share an identity, and the newest call tab takes over.
 
-If dependencies change and the app container complains about missing packages, run `docker compose down -v` to refresh the `node_modules` volume.
-
-## Host it yourself
-
-The Dockerfile makes a small production image: the server, the built app and nothing to develop with, running as a user without privileges.
+## Self-host
 
 ```sh
 docker build --target runtime -t vmux .
 docker run -p 5000:5000 -e STUN_URLS=stun:stun.cloudflare.com:3478 vmux
 ```
 
-Without Docker, `npm run build && npm start` does the same.
-
-| Setting | What for |
+| Variable | Purpose |
 |---|---|
-| `STUN_URLS` | How browsers find a route to each other. Without it only people on the same network connect |
-| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | A Cloudflare Realtime TURN key, for people who cannot connect directly. Optional |
-| `PORT` | 5000 unless set |
+| `STUN_URLS` | Needed for peers on different networks |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | Cloudflare TURN, for peers that cannot connect directly. Optional |
+| `PORT` | Defaults to 5000 |
 
-The server speaks plain HTTP. Browsers only hand over the camera on HTTPS, so put an HTTPS proxy in front of it. The proxy has to:
+The server speaks plain HTTP; put an HTTPS proxy in front that passes WebSocket upgrades on `/ws`, keeps the `Host` header (origins are checked) and sets `X-Forwarded-For` (connections are limited per address, read from its last entry).
 
-- pass WebSocket upgrades for `/ws`;
-- keep the `Host` header as the browser sent it, because the server refuses a socket whose `Origin` names another host;
-- set `X-Forwarded-For`. The server limits connections per address and reads the address from the last entry of that header. Without a proxy that writes it, any client can write its own.
+Hosting on Cloudflare: [docs/cloudflare.md](docs/cloudflare.md). Security posture and threat models: [docs/security/](docs/security/).
 
 ## Develop
 
-| | With Docker | With Node 26+ |
+| | Docker | Node 26+ |
 |---|---|---|
 | Typecheck, lint, tests | `docker compose run --rm app npm run check` | `npm run check` |
 | Browser tests | `docker compose --profile e2e run --build --rm e2e` | `npm run e2e` |
 | Production build | `docker compose run --rm app npm run build` | `npm run build && npm start` |
 
-Coding agents: see [AGENTS.md](AGENTS.md).
+If the app container misses packages after a dependency change, `docker compose down -v`. Architecture and house rules: [AGENTS.md](AGENTS.md).
 
 ## Author
 
@@ -74,4 +58,4 @@ Coding agents: see [AGENTS.md](AGENTS.md).
 
 ## License
 
-vmux is released under the BSD license.
+BSD

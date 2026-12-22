@@ -28,6 +28,13 @@ describe('install panel', () => {
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
   })
 
+  it('keeps the share icon in the line, between Share and its comma, so the words never break around it', () => {
+    const { panel } = renderPanel({ kind: 'steps' })
+    const share = panel.querySelector('.install-steps .unbroken')
+    expect(share?.textContent).toBe('Share,')
+    expect(share?.querySelector('svg.icon')).not.toBeNull()
+  })
+
   it('stays until vmux is installed, with nothing to close it', () => {
     renderPanel({ kind: 'steps' })
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()

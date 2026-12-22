@@ -910,10 +910,16 @@ main {
   color: var(--fg-dim);
 }
 
+.install-steps .unbroken {
+  white-space: nowrap;
+}
+
 .install-steps .icon {
+  display: inline-block;
   width: 16px;
   height: 16px;
-  margin: 0 0 -3px var(--space-1);
+  margin-left: var(--space-1);
+  vertical-align: -3px;
 }
 
 .install-offer button {

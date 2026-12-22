@@ -8,8 +8,12 @@ export function InstallPanel({ offer }: { offer: InstallOffer }) {
         <p>Start a call from your home screen.</p>
         {offer.kind === 'steps' && (
           <p class="install-steps">
-            Tap Share
-            <Icon name="share" />, then Add to Home Screen.
+            Tap{' '}
+            <span class="unbroken">
+              Share
+              <Icon name="share" />,
+            </span>{' '}
+            then Add to Home Screen.
           </p>
         )}
       </div>

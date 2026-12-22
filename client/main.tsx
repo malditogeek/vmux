@@ -6,6 +6,7 @@ import { browserInstallOffer } from './install/browserInstallOffer.ts'
 import { browserMicMeter } from './rtc/browserMicMeter.ts'
 import { browserStillCapture } from './rtc/browserStill.ts'
 import type { CountCameras, GetDisplayMedia } from './rtc/media.ts'
+import { screenCaptureOf, TOUCH_FIRST } from './rtc/screenCapture.ts'
 import { Session } from './session/session.ts'
 import { openBrowserSocket, signalingUrl } from './signaling/browserSocket.ts'
 import { browserPost, openPostSocket } from './signaling/postSocket.ts'
@@ -18,8 +19,11 @@ const relayOnly = new URLSearchParams(location.search).has('relay')
 const videoCodecs = RTCRtpReceiver.getCapabilities('video')?.codecs ?? []
 
 function screenCaptureOfThisBrowser(): GetDisplayMedia | undefined {
-  if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return undefined
-  return (options) => navigator.mediaDevices.getDisplayMedia(options)
+  const capturesScreens = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+  return screenCaptureOf({
+    getDisplayMedia: capturesScreens ? (options) => navigator.mediaDevices.getDisplayMedia(options) : undefined,
+    touchFirst: matchMedia(TOUCH_FIRST).matches,
+  })
 }
 
 const countCamerasOfThisDevice: CountCameras = async () =>
